@@ -1,0 +1,17 @@
+﻿server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: hdfs-manager-backend
+  servlet:
+    multipart:
+      max-file-size: 512MB
+      max-request-size: 512MB
+
+hdfs:
+  default-fs: hdfs://master:8020
+  config-dir: classpath:hadoop
+  user: hadoop
