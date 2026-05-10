@@ -11,8 +11,46 @@
       </button>
     </div>
 
-    <div v-if="clusterStore.loading && !clusterStore.status" class="state-panel">
-      正在加载 HDFS 集群状态...
+    <div v-if="clusterStore.loading" class="refresh-banner" role="status">
+      正在同步最新集群状态，请稍候...
+    </div>
+
+    <div v-if="clusterStore.loading" class="skeleton-layout" aria-hidden="true">
+      <dl class="meta-bar skeleton-meta">
+        <div v-for="item in 3" :key="`meta-${item}`">
+          <dt><span class="skeleton-line skeleton-line--label"></span></dt>
+          <dd><span class="skeleton-line"></span></dd>
+        </div>
+      </dl>
+
+      <div class="summary-grid">
+        <article v-for="item in 5" :key="`summary-${item}`" class="summary-skeleton">
+          <span class="skeleton-line skeleton-line--short"></span>
+          <span class="skeleton-line skeleton-line--value"></span>
+          <span class="skeleton-line skeleton-line--medium"></span>
+        </article>
+      </div>
+
+      <section class="nodes-section">
+        <div class="section-heading skeleton-heading">
+          <div>
+            <span class="skeleton-line skeleton-line--label"></span>
+            <span class="skeleton-line skeleton-line--title"></span>
+          </div>
+          <span class="skeleton-line skeleton-line--short"></span>
+        </div>
+
+        <div class="node-grid">
+          <article v-for="item in 2" :key="`node-${item}`" class="node-skeleton">
+            <span class="skeleton-line skeleton-line--title"></span>
+            <span class="skeleton-line skeleton-line--medium"></span>
+            <span class="skeleton-line"></span>
+            <div class="node-skeleton-metrics">
+              <span v-for="metric in 6" :key="`node-${item}-metric-${metric}`" class="skeleton-tile"></span>
+            </div>
+          </article>
+        </div>
+      </section>
     </div>
 
     <div v-else-if="clusterStore.error" class="state-panel state-panel--error">
@@ -208,6 +246,127 @@ button:hover:not(:disabled) {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.64;
+}
+
+.refresh-banner {
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: #1e3a8a;
+  background: #eff6ff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.skeleton-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.summary-skeleton,
+.node-skeleton {
+  border: 1px solid #d5deeb;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
+}
+
+.summary-skeleton {
+  min-height: 126px;
+  padding: 18px;
+}
+
+.node-skeleton {
+  padding: 20px;
+}
+
+.skeleton-line,
+.skeleton-tile {
+  display: block;
+  overflow: hidden;
+  position: relative;
+  border-radius: 4px;
+  background: #e5edf6;
+}
+
+.skeleton-line::after,
+.skeleton-tile::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 70%), transparent);
+  animation: skeleton-sweep 1.2s ease-in-out infinite;
+  content: '';
+  transform: translateX(-100%);
+}
+
+.skeleton-line {
+  width: 100%;
+  height: 14px;
+}
+
+.skeleton-line--label {
+  width: 82px;
+  height: 12px;
+}
+
+.skeleton-line--short {
+  width: 96px;
+}
+
+.skeleton-line--medium {
+  width: 58%;
+}
+
+.skeleton-line--value {
+  width: 70%;
+  height: 28px;
+  margin: 16px 0 12px;
+}
+
+.skeleton-line--title {
+  width: 160px;
+  height: 22px;
+  margin: 10px 0;
+}
+
+.skeleton-meta dt,
+.skeleton-meta dd {
+  margin: 0;
+}
+
+.skeleton-heading .skeleton-line--title {
+  margin-bottom: 0;
+}
+
+.node-skeleton > .skeleton-line + .skeleton-line {
+  margin-top: 10px;
+}
+
+.node-skeleton-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.skeleton-tile {
+  height: 64px;
+  border: 1px solid #e2e8f0;
+  background: #f0f4f9;
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line::after,
+  .skeleton-tile::after {
+    animation: none;
+  }
 }
 
 .meta-bar {
