@@ -1,4 +1,4 @@
-﻿server:
+server:
   port: 8080
   servlet:
     context-path: /api
@@ -12,6 +12,8 @@ spring:
       max-request-size: 512MB
 
 hdfs:
-  default-fs: hdfs://master:8020
+  default-fs: hdfs://<MASTER_PUBLIC_IP>:8020
   config-dir: classpath:hadoop
   user: hadoop
+  connection-timeout-ms: 5000
+  read-timeout-ms: 10000

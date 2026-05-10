@@ -1,5 +1,4 @@
 CLAUDE.md
 
-# Java / Maven
-backend/target/
+# Local Maven repository/cache
 .m2/
