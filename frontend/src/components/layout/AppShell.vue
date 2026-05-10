@@ -15,14 +15,20 @@ import AppHeader from '@/components/layout/AppHeader.vue'
 
 <style scoped>
 .app-shell {
-  min-height: 100vh;
-  background: #eef2f7;
+  min-height: 100dvh;
 }
 
 .app-main {
-  width: min(1180px, calc(100% - 32px));
-  min-height: calc(100vh - 170px);
+  width: min(1200px, calc(100% - 40px));
+  min-height: calc(100dvh - 154px);
   margin: 0 auto;
-  padding: 28px 0 40px;
+  padding: 28px 0 44px;
+}
+
+@media (max-width: 720px) {
+  .app-main {
+    width: min(100% - 24px, 1200px);
+    padding-top: 18px;
+  }
 }
 </style>

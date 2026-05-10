@@ -1,4 +1,7 @@
 CLAUDE.md
 
+.playwright-mcp
+.playwright-mcp/*
+
 # Local Maven repository/cache
 .m2/

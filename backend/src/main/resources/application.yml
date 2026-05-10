@@ -1,0 +1,19 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: hdfs-manager-backend
+  servlet:
+    multipart:
+      max-file-size: 512MB
+      max-request-size: 512MB
+
+hdfs:
+  default-fs: ${HDFS_DEFAULT_FS:hdfs://localhost:8020}
+  config-dir: ${HDFS_CONFIG_DIR:classpath:hadoop}
+  user: ${HDFS_USER:hadoop}
+  connection-timeout-ms: ${HDFS_CONNECTION_TIMEOUT_MS:5000}
+  read-timeout-ms: ${HDFS_READ_TIMEOUT_MS:10000}
