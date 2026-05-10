@@ -27,22 +27,25 @@
     </div>
 
     <dl class="node-metrics">
-      <div>
+      <div class="metric-card metric-card--capacity">
         <dt>总容量</dt>
         <dd>{{ formatBytes(node.capacityBytes) }}</dd>
       </div>
-      <div>
+      <div class="metric-card metric-card--hdfs">
         <dt>HDFS 已用</dt>
         <dd>{{ formatBytes(node.dfsUsedBytes) }}</dd>
       </div>
-      <div>
+      <div class="metric-card metric-card--other">
         <dt>其他磁盘占用</dt>
         <dd>{{ formatBytes(node.nonDfsUsedBytes) }}</dd>
       </div>
-      <div>
+      <div class="metric-card metric-card--remaining">
         <dt>剩余</dt>
         <dd>{{ formatBytes(node.remainingBytes) }}</dd>
       </div>
+    </dl>
+
+    <dl class="node-footnote">
       <div>
         <dt>连接数</dt>
         <dd>{{ node.xceiverCount }}</dd>
@@ -179,12 +182,28 @@ h3 {
   gap: 10px;
 }
 
-.node-metrics div {
+.metric-card {
   min-width: 0;
   padding: 13px;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
   background: #f8fafc;
+}
+
+.node-footnote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 14px 0 0;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 12px;
+  color: #51657d;
+}
+
+.node-footnote div {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
 }
 
 dt {
@@ -197,6 +216,13 @@ dd {
   margin: 6px 0 0;
   overflow-wrap: anywhere;
   color: #0f172a;
+  font-weight: 800;
+}
+
+.node-footnote dd {
+  margin: 0;
+  color: #334155;
+  font-size: 13px;
   font-weight: 800;
 }
 
