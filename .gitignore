@@ -1,5 +1,9 @@
 CLAUDE.md
 
-# Java / Maven
-backend/target/
+# Generated local artifacts
+.playwright-mcp/
+/node_modules/
+/package-lock.json
+
+# Local Maven repository/cache
 .m2/

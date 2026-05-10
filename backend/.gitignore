@@ -1,0 +1,9 @@
+target/
+
+src/main/resources/application-local.yml
+src/main/resources/application-*.local.yml
+
+logs/
+*.log
+hs_err_pid*
+replay_pid*
