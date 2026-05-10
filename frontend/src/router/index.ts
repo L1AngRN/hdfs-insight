@@ -10,7 +10,7 @@ const router = createRouter({
     {
       path: '/cluster',
       name: 'cluster-status',
-      component: () => import('@/views/ClusterStatusView.vue'),
+      component: () => import('@/features/cluster-status/views/ClusterStatusView.vue'),
     },
   ],
 })

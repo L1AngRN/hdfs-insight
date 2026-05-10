@@ -1,7 +1,9 @@
 CLAUDE.md
 
-.playwright-mcp
-.playwright-mcp/*
+# Generated local artifacts
+.playwright-mcp/
+/node_modules/
+/package-lock.json
 
 # Local Maven repository/cache
 .m2/
