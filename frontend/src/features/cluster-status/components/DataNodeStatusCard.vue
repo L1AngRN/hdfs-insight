@@ -2,18 +2,17 @@
   <article class="node-card" :class="{ 'node-card--dead': node.status !== 'LIVE' }">
     <div class="node-header">
       <div class="node-title">
-        <span class="node-mark" aria-hidden="true"></span>
         <div>
           <h3>{{ node.hostName || node.name }}</h3>
-          <p>{{ node.name }} · {{ node.networkLocation }}</p>
+          <p>{{ node.name }}</p>
         </div>
       </div>
       <span class="status-badge" :class="statusClass">{{ node.status }}</span>
     </div>
 
-    <div class="progress-block" :aria-label="`DFS 已用 ${formatPercent(node.usedPercent)}`">
+    <div class="progress-block" :aria-label="`HDFS 已用 ${formatPercent(node.usedPercent)}`">
       <div class="progress-meta">
-        <span>DFS 已用率</span>
+        <span>HDFS 已用率</span>
         <strong>{{ formatPercent(node.usedPercent) }}</strong>
       </div>
       <div
@@ -33,11 +32,11 @@
         <dd>{{ formatBytes(node.capacityBytes) }}</dd>
       </div>
       <div>
-        <dt>DFS 已用</dt>
+        <dt>HDFS 已用</dt>
         <dd>{{ formatBytes(node.dfsUsedBytes) }}</dd>
       </div>
       <div>
-        <dt>非 DFS 已用</dt>
+        <dt>其他磁盘占用</dt>
         <dd>{{ formatBytes(node.nonDfsUsedBytes) }}</dd>
       </div>
       <div>
@@ -73,15 +72,15 @@ const statusClass = computed(() =>
 
 <style scoped>
 .node-card {
-  padding: 22px;
-  border: 1px solid rgb(147 197 253 / 46%);
-  border-radius: 24px;
-  background: rgb(255 255 255 / 94%);
-  box-shadow: 0 18px 48px rgb(15 23 42 / 8%);
+  padding: 20px;
+  border: 1px solid #d5deeb;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
 }
 
 .node-card--dead {
-  border-color: rgb(252 165 165 / 64%);
+  border-color: #f3b5b5;
 }
 
 .node-header {
@@ -97,19 +96,6 @@ const statusClass = computed(() =>
   gap: 12px;
 }
 
-.node-mark {
-  flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #1d4ed8, #60a5fa), #2563eb;
-  box-shadow: 0 10px 24px rgb(37 99 235 / 20%);
-}
-
-.node-card--dead .node-mark {
-  background: linear-gradient(135deg, #991b1b, #f87171);
-}
-
 h3,
 p,
 dl {
@@ -119,25 +105,26 @@ dl {
 h3 {
   overflow-wrap: anywhere;
   color: #0f172a;
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.25;
 }
 
 .node-header p {
   margin-top: 6px;
   overflow-wrap: anywhere;
-  color: #64748b;
+  color: #51657d;
   font-size: 13px;
   line-height: 1.45;
 }
 
 .status-badge {
   flex: 0 0 auto;
-  min-height: 32px;
+  min-height: 30px;
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
-  padding: 0 12px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 0 10px;
   font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.04em;
@@ -145,16 +132,16 @@ h3 {
 
 .status-badge--live {
   color: #166534;
-  background: #dcfce7;
+  background: #f0fdf4;
 }
 
 .status-badge--dead {
   color: #991b1b;
-  background: #fee2e2;
+  background: #fff1f2;
 }
 
 .progress-block {
-  margin: 22px 0;
+  margin: 20px 0;
 }
 
 .progress-meta {
@@ -170,38 +157,38 @@ h3 {
 }
 
 .progress-track {
-  height: 12px;
+  height: 10px;
   overflow: hidden;
-  border-radius: 999px;
-  background: #e2e8f0;
+  border: 1px solid #d5deeb;
+  border-radius: 4px;
+  background: #eef3f8;
 }
 
 .progress-value {
   height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #1d4ed8, #38bdf8);
+  background: #2563eb;
 }
 
 .node-card--dead .progress-value {
-  background: linear-gradient(90deg, #dc2626, #f97316);
+  background: #dc2626;
 }
 
 .node-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .node-metrics div {
   min-width: 0;
-  padding: 14px;
-  border: 1px solid rgb(226 232 240 / 80%);
-  border-radius: 16px;
+  padding: 13px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
   background: #f8fafc;
 }
 
 dt {
-  color: #64748b;
+  color: #51657d;
   font-size: 12px;
   font-weight: 700;
 }

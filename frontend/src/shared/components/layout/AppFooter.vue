@@ -8,7 +8,8 @@
 .app-footer {
   display: flex;
   justify-content: center;
-  padding: 18px 20px 24px;
+  border-top: 1px solid #dbe4ef;
+  padding: 16px 20px 22px;
   color: #64748b;
   font-size: 13px;
 }

@@ -23,10 +23,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 16px max(20px, calc((100vw - 1200px) / 2));
-  color: #f8fafc;
-  background: linear-gradient(135deg, #0b1530 0%, #173a83 55%, #1e40af 100%);
-  box-shadow: 0 14px 38px rgb(15 23 42 / 16%);
+  border-bottom: 1px solid #dbe4ef;
+  padding: 14px max(24px, calc((100vw - 1240px) / 2));
+  color: #172554;
+  background: rgb(248 250 252 / 94%);
+  backdrop-filter: blur(14px);
 }
 
 .brand {
@@ -41,32 +42,31 @@
 .brand-mark {
   display: inline-grid;
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   place-items: center;
-  border: 1px solid rgb(255 255 255 / 28%);
-  border-radius: 14px;
-  color: #bfdbfe;
-  background: rgb(255 255 255 / 10%);
+  border: 1px solid #b7c7dd;
+  border-radius: 6px;
+  color: #1e40af;
+  background: #ffffff;
   font-weight: 900;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%);
 }
 
 .brand-kicker {
   display: block;
   margin-bottom: 2px;
-  color: #bfdbfe;
-  font-size: 12px;
+  color: #3b5f96;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
 .brand strong {
   display: block;
   overflow: hidden;
-  color: #ffffff;
-  font-size: 18px;
+  color: #172554;
+  font-size: 17px;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -75,29 +75,28 @@
 .nav-links {
   display: flex;
   flex: 0 0 auto;
-  gap: 10px;
+  gap: 6px;
 }
 
 .nav-links a {
-  min-height: 44px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgb(255 255 255 / 24%);
-  border-radius: 999px;
-  padding: 0 18px;
-  color: #dbeafe;
+  border-bottom: 2px solid transparent;
+  padding: 0 4px;
+  color: #475569;
   text-decoration: none;
+  font-size: 14px;
+  font-weight: 800;
   transition:
-    background-color 180ms ease,
-    color 180ms ease,
-    border-color 180ms ease;
+    border-color 180ms ease,
+    color 180ms ease;
 }
 
 .nav-links a:hover,
 .nav-links a.router-link-active {
-  border-color: rgb(255 255 255 / 48%);
-  color: #ffffff;
-  background: rgb(255 255 255 / 14%);
+  border-color: #1e40af;
+  color: #1e40af;
 }
 
 @media (max-width: 720px) {

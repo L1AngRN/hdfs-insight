@@ -43,7 +43,7 @@
           :value="formatBytes(clusterStore.status.storage.capacityBytes)"
         />
         <SummaryStatisticCard
-          title="DFS 已用"
+          title="HDFS 已用"
           :value="formatBytes(clusterStore.status.storage.usedBytes)"
           :subtitle="formatPercent(clusterStore.status.storage.usedPercent)"
           :status="storageStatus"
@@ -71,12 +71,12 @@
             <p class="eyebrow eyebrow--dark">DataNodes</p>
             <h3 id="nodes-title">节点列表</h3>
           </div>
-          <span>共 {{ clusterStore.status.dataNodes.length }} 个节点</span>
+          <span>共 {{ sortedDataNodes.length }} 个节点</span>
         </div>
 
-        <div v-if="clusterStore.status.dataNodes.length > 0" class="node-grid">
+        <div v-if="sortedDataNodes.length > 0" class="node-grid">
           <DataNodeStatusCard
-            v-for="node in clusterStore.status.dataNodes"
+            v-for="node in sortedDataNodes"
             :key="node.name"
             :node="node"
           />
@@ -95,6 +95,15 @@ import { useClusterStatusStore } from '@/features/cluster-status/stores/clusterS
 import { formatBytes, formatDateTime, formatPercent } from '@/shared/utils/storageFormat'
 
 const clusterStore = useClusterStatusStore()
+
+const sortedDataNodes = computed(() =>
+  [...(clusterStore.status?.dataNodes ?? [])].sort((left, right) =>
+    (left.hostName || left.name).localeCompare(right.hostName || right.name, undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }),
+  ),
+)
 
 const storageStatus = computed(() => {
   const usedPercent = clusterStore.status?.storage.usedPercent ?? 0
@@ -119,41 +128,24 @@ onMounted(() => {
 .cluster-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
 }
 
 .hero-panel {
-  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  overflow: hidden;
-  padding: clamp(24px, 4vw, 36px);
-  border: 1px solid rgb(191 219 254 / 28%);
-  border-radius: 30px;
-  color: #f8fafc;
-  background:
-    radial-gradient(circle at 80% 20%, rgb(96 165 250 / 32%), transparent 20rem),
-    linear-gradient(135deg, #0b1530 0%, #12306d 50%, #1d4ed8 100%);
-  box-shadow: 0 24px 62px rgb(30 64 175 / 22%);
-}
-
-.hero-panel::after {
-  position: absolute;
-  right: -90px;
-  bottom: -120px;
-  width: 260px;
-  height: 260px;
-  border: 1px solid rgb(255 255 255 / 18%);
-  border-radius: 999px;
-  content: '';
+  padding: clamp(24px, 4vw, 34px);
+  border: 1px solid #c7d4e4;
+  border-radius: 10px;
+  color: #172554;
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 6%);
 }
 
 .hero-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 680px;
+  max-width: 720px;
 }
 
 .eyebrow,
@@ -167,7 +159,7 @@ dd {
 
 .eyebrow {
   margin-bottom: 10px;
-  color: #bfdbfe;
+  color: #2f5b9f;
   font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.16em;
@@ -175,44 +167,42 @@ dd {
 }
 
 .eyebrow--dark {
-  color: #2563eb;
+  color: #1e40af;
 }
 
 h2 {
   margin-bottom: 10px;
-  font-size: clamp(30px, 5vw, 46px);
-  line-height: 1.08;
-  letter-spacing: -0.04em;
+  color: #0f172a;
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.14;
+  letter-spacing: -0.03em;
 }
 
 .hero-panel p:not(.eyebrow) {
   max-width: 52rem;
-  color: #dbeafe;
+  color: #465b73;
   font-size: 16px;
   line-height: 1.7;
 }
 
 button {
-  position: relative;
-  z-index: 1;
-  min-height: 44px;
+  min-height: 42px;
   cursor: pointer;
-  border: 0;
-  border-radius: 999px;
-  padding: 0 20px;
-  color: #0f172a;
-  background: #ffffff;
-  font-weight: 900;
-  box-shadow: 0 12px 30px rgb(15 23 42 / 18%);
+  border: 1px solid #1e40af;
+  border-radius: 6px;
+  padding: 0 18px;
+  color: #ffffff;
+  background: #1e40af;
+  font-weight: 800;
   transition:
-    transform 180ms ease,
-    box-shadow 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease,
     opacity 180ms ease;
 }
 
 button:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 16px 34px rgb(15 23 42 / 24%);
+  border-color: #172554;
+  background: #172554;
 }
 
 button:disabled {
@@ -223,25 +213,30 @@ button:disabled {
 .meta-bar {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(180px, 0.7fr) minmax(220px, 0.9fr);
-  gap: 1px;
   overflow: hidden;
-  border: 1px solid rgb(203 213 225 / 72%);
-  border-radius: 22px;
-  background: rgb(203 213 225 / 72%);
-  box-shadow: 0 14px 42px rgb(15 23 42 / 6%);
+  border: 1px solid #d5deeb;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
 }
 
 .meta-bar div {
   min-width: 0;
-  padding: 18px 20px;
-  background: rgb(255 255 255 / 92%);
+  padding: 17px 20px;
+  border-right: 1px solid #e4ebf4;
+}
+
+.meta-bar div:last-child {
+  border-right: 0;
 }
 
 .meta-bar dt {
   margin-bottom: 8px;
-  color: #64748b;
+  color: #51657d;
   font-size: 12px;
   font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .meta-bar dd {
@@ -253,7 +248,7 @@ button:disabled {
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
+  gap: 14px;
 }
 
 .nodes-section {
@@ -267,16 +262,18 @@ button:disabled {
   align-items: end;
   justify-content: space-between;
   gap: 16px;
+  border-bottom: 1px solid #dbe4ef;
+  padding-bottom: 12px;
 }
 
 .section-heading h3 {
   color: #0f172a;
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1.2;
 }
 
 .section-heading span {
-  color: #64748b;
+  color: #51657d;
   font-size: 14px;
   font-weight: 800;
 }
@@ -284,23 +281,23 @@ button:disabled {
 .node-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
 }
 
 .state-panel {
-  padding: 34px;
+  padding: 30px;
   border: 1px dashed #94a3b8;
-  border-radius: 24px;
+  border-radius: 8px;
   color: #334155;
-  background: rgb(255 255 255 / 92%);
+  background: #ffffff;
   text-align: center;
-  box-shadow: 0 14px 42px rgb(15 23 42 / 6%);
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
 }
 
 .state-panel--error {
   border-color: #fca5a5;
   color: #991b1b;
-  background: #fff1f2;
+  background: #fff7f7;
 }
 
 .state-panel--error p {
@@ -308,6 +305,7 @@ button:disabled {
 }
 
 .state-panel--error button {
+  border-color: #b91c1c;
   color: #ffffff;
   background: #b91c1c;
 }
@@ -321,6 +319,15 @@ button:disabled {
 @media (max-width: 900px) {
   .meta-bar {
     grid-template-columns: 1fr;
+  }
+
+  .meta-bar div {
+    border-right: 0;
+    border-bottom: 1px solid #e4ebf4;
+  }
+
+  .meta-bar div:last-child {
+    border-bottom: 0;
   }
 
   .node-grid {

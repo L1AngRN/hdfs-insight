@@ -19,16 +19,16 @@ import AppHeader from '@/shared/components/layout/AppHeader.vue'
 }
 
 .app-main {
-  width: min(1200px, calc(100% - 40px));
-  min-height: calc(100dvh - 154px);
+  width: min(1240px, calc(100% - 48px));
+  min-height: calc(100dvh - 146px);
   margin: 0 auto;
-  padding: 28px 0 44px;
+  padding: 32px 0 46px;
 }
 
 @media (max-width: 720px) {
   .app-main {
-    width: min(100% - 24px, 1200px);
-    padding-top: 18px;
+    width: min(100% - 24px, 1240px);
+    padding-top: 20px;
   }
 }
 </style>
