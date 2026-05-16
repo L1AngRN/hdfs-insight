@@ -10,6 +10,10 @@
 
     <nav class="nav-links" aria-label="主导航">
       <RouterLink to="/cluster">集群状态</RouterLink>
+      <RouterLink to="/files">文件浏览</RouterLink>
+      <RouterLink to="/files/analysis">目录分析</RouterLink>
+      <RouterLink to="/log-analysis">日志分析</RouterLink>
+      <RouterLink to="/file-operations">文件操作</RouterLink>
     </nav>
   </header>
 </template>
@@ -111,3 +115,4 @@
   }
 }
 </style>
+
