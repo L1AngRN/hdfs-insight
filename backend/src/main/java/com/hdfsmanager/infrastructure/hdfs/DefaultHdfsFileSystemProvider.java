@@ -1,5 +1,6 @@
 package com.hdfsmanager.infrastructure.hdfs;
 
+import com.hdfsmanager.common.error.HdfsOperationException;
 import com.hdfsmanager.config.HadoopProperties;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
@@ -21,6 +22,10 @@ public class DefaultHdfsFileSystemProvider implements HdfsFileSystemProvider {
 
     @Override
     public FileSystem createFileSystem() throws IOException, InterruptedException {
-        return FileSystem.newInstance(URI.create(properties.getDefaultFs()), configuration, properties.getUser());
+        try {
+            return FileSystem.newInstance(URI.create(properties.getDefaultFs()), configuration, properties.getUser());
+        } catch (RuntimeException exception) {
+            throw new HdfsOperationException("HDFS 客户端初始化失败：当前 Java 24 与 Hadoop 3.3.6 不兼容，请使用 JDK 8/11/17，并确认 HADOOP_HOME 和 HDFS 地址配置。", exception);
+        }
     }
 }

@@ -1,5 +1,8 @@
 CLAUDE.md
 
+# Environment files
+.env
+
 # Generated local artifacts
 .playwright-mcp/
 /node_modules/

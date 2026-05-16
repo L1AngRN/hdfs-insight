@@ -1,6 +1,8 @@
 package com.hdfsmanager.common.error;
 
 import com.hdfsmanager.common.api.ApiResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -8,8 +10,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     @ExceptionHandler(HdfsOperationException.class)
     public ResponseEntity<ApiResponse<Void>> handleHdfsOperationException(HdfsOperationException exception) {
+        log.warn("HDFS operation failed", exception);
         ErrorCode errorCode = exception.getErrorCode();
         return ResponseEntity
                 .status(errorCode.getHttpStatus())
@@ -18,9 +23,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleException(Exception exception) {
+        log.error("Unhandled API exception", exception);
         ErrorCode errorCode = ErrorCode.INTERNAL_ERROR;
         return ResponseEntity
                 .status(errorCode.getHttpStatus())
                 .body(ApiResponse.fail(errorCode, errorCode.getMessage()));
     }
 }
+
