@@ -28,18 +28,20 @@
       <article class="metric-card"><span>物理 Block 实例</span><strong>{{ task.totalBlockInstanceCount }}</strong></article>
     </div>
 
-    <div v-if="task" class="analysis-grid">
-      <section class="panel">
+    <div v-if="task" class="analysis-grid analysis-grid--charts">
+      <section class="panel chart-panel chart-panel--wide">
         <div class="panel-heading"><h2>文件类型统计</h2><span>按扩展名</span></div>
-        <BarList :items="task.fileTypeStats" value-key="count" label-key="name" />
+        <EChartPanel v-if="hasFileTypeStats" :option="fileTypeChartOption" label="文件类型统计饼图" />
+        <p v-else class="empty-chart">暂无文件类型统计数据</p>
       </section>
-      <section class="panel">
+      <section class="panel chart-panel">
         <div class="panel-heading"><h2>大小区间统计</h2><span>文件数量</span></div>
-        <BarList :items="task.fileSizeBucketStats" value-key="count" label-key="name" />
+        <EChartPanel :option="sizeBucketChartOption" label="大小区间统计柱状图" />
       </section>
-      <section class="panel">
+      <section class="panel chart-panel chart-panel--wide">
         <div class="panel-heading"><h2>DataNode Block 承载负载分布</h2><span>包含副本实例</span></div>
-        <BarList :items="task.dataNodeBlockStats" value-key="blockInstanceCount" label-key="node" />
+        <EChartPanel v-if="hasDataNodeStats" :option="dataNodeBlockChartOption" label="DataNode Block 承载负载柱状图" />
+        <p v-else class="empty-chart">暂无 DataNode Block 统计数据</p>
       </section>
       <aside class="panel">
         <div class="panel-heading"><h2>任务信息</h2><span>{{ task.taskId }}</span></div>
@@ -55,35 +57,14 @@
 </template>
 
 <script setup lang="ts">
-import { defineComponent, h, onBeforeUnmount, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import type { EChartsOption } from 'echarts'
 import { createDirectoryAnalysisTask, getDirectoryAnalysisTask } from '@/features/hdfs-file-query/api/fileQueryApi'
 import type { DirectoryAnalysisTask } from '@/features/hdfs-file-query/types/fileQuery'
+import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
 import { getErrorMessage } from '@/shared/api/request'
 import { formatDateTime } from '@/shared/utils/storageFormat'
-
-type BarItem = Record<string, string | number>
-
-const BarList = defineComponent({
-  props: {
-    items: { type: Array<BarItem>, required: true },
-    labelKey: { type: String, required: true },
-    valueKey: { type: String, required: true },
-  },
-  setup(props) {
-    return () => {
-      const max = Math.max(1, ...props.items.map((item) => Number(item[props.valueKey]) || 0))
-      return h('div', { class: 'bar-list' }, props.items.map((item) => {
-        const value = Number(item[props.valueKey]) || 0
-        return h('div', { class: 'bar-row', key: String(item[props.labelKey]) }, [
-          h('span', String(item[props.labelKey])),
-          h('div', { class: 'bar-track' }, [h('div', { class: 'bar-fill', style: { width: `${(value / max) * 100}%` } })]),
-          h('strong', String(value)),
-        ])
-      }))
-    }
-  },
-})
 
 const route = useRoute()
 const form = reactive({
@@ -97,6 +78,84 @@ const task = ref<DirectoryAnalysisTask | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
 let timer: number | undefined
+
+const hasFileTypeStats = computed(() => (task.value?.fileTypeStats ?? []).some((item) => item.count > 0))
+const hasDataNodeStats = computed(() => (task.value?.dataNodeBlockStats ?? []).some((item) => item.blockInstanceCount > 0))
+
+const fileTypeChartOption = computed<EChartsOption>(() => ({
+  color: ['#1d4ed8', '#06b6d4', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6'],
+  tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+  legend: { bottom: 0, textStyle: { color: '#475569', fontWeight: 700 } },
+  series: [
+    {
+      name: '文件类型',
+      type: 'pie',
+      radius: ['46%', '72%'],
+      center: ['50%', '44%'],
+      label: { formatter: '{b}\n{c}', color: '#0f172a', fontWeight: 800 },
+      data: (task.value?.fileTypeStats ?? []).map((item) => ({ name: item.name, value: item.count })),
+    },
+  ],
+}))
+
+const sizeBucketChartOption = computed<EChartsOption>(() => {
+  const stats = task.value?.fileSizeBucketStats ?? []
+  return {
+    color: ['#1d4ed8'],
+    grid: { left: 42, right: 18, top: 24, bottom: 76 },
+    tooltip: { trigger: 'axis', formatter: '{b}: {c}' },
+    xAxis: {
+      type: 'category',
+      data: stats.map((item) => item.name),
+      axisLabel: { color: '#475569', interval: 0, rotate: 28 },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: '#475569' },
+      splitLine: { lineStyle: { color: '#e2e8f0' } },
+    },
+    series: [
+      {
+        name: '文件数量',
+        type: 'bar',
+        barMaxWidth: 38,
+        data: stats.map((item) => item.count),
+        itemStyle: { borderRadius: [8, 8, 0, 0] },
+        label: { show: true, position: 'top', color: '#0f172a', fontWeight: 800 },
+      },
+    ],
+  }
+})
+
+const dataNodeBlockChartOption = computed<EChartsOption>(() => {
+  const stats = task.value?.dataNodeBlockStats ?? []
+  return {
+    color: ['#0ea5e9'],
+    grid: { left: 70, right: 24, top: 24, bottom: 42 },
+    tooltip: { trigger: 'axis', formatter: '{b}: {c}' },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: '#475569' },
+      splitLine: { lineStyle: { color: '#e2e8f0' } },
+    },
+    yAxis: {
+      type: 'category',
+      data: stats.map((item) => item.node),
+      axisLabel: { color: '#475569', fontWeight: 800 },
+    },
+    series: [
+      {
+        name: 'Block 实例',
+        type: 'bar',
+        data: stats.map((item) => item.blockInstanceCount),
+        itemStyle: { borderRadius: [0, 8, 8, 0] },
+        label: { show: true, position: 'right', color: '#0f172a', fontWeight: 800 },
+      },
+    ],
+  }
+})
 
 async function startTask() {
   clearTimer()
@@ -146,4 +205,8 @@ onBeforeUnmount(clearTimer)
 .analysis-toolbar { grid-template-columns: minmax(220px, 1fr) 160px repeat(3, auto) auto; }
 .check-label { align-items: center; flex-direction: row; min-height: 42px; }
 .check-label input { width: 16px; min-height: 16px; }
+.analysis-grid--charts { grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr); }
+.chart-panel { min-height: 360px; }
+.chart-panel--wide { min-height: 380px; }
+.empty-chart { display: grid; min-height: 280px; place-items: center; margin: 0; color: #64748b; font-weight: 900; }
 </style>

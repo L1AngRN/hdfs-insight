@@ -4,6 +4,7 @@ import com.hdfsmanager.common.error.HdfsOperationException;
 import com.hdfsmanager.config.HadoopProperties;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FileSystem;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -15,7 +16,8 @@ public class DefaultHdfsFileSystemProvider implements HdfsFileSystemProvider {
     private final Configuration configuration;
     private final HadoopProperties properties;
 
-    public DefaultHdfsFileSystemProvider(Configuration configuration, HadoopProperties properties) {
+    public DefaultHdfsFileSystemProvider(@Qualifier("hadoopConfiguration") Configuration configuration,
+                                         HadoopProperties properties) {
         this.configuration = configuration;
         this.properties = properties;
     }

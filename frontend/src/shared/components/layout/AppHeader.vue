@@ -1,3 +1,40 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+
+const route = useRoute()
+
+const navGroups = [
+  {
+    label: '集群概览',
+    links: [
+      { label: '集群状态', to: '/cluster' },
+      { label: '性能对比', to: '/benchmark' },
+    ],
+  },
+  {
+    label: 'HDFS 管理',
+    links: [
+      { label: '文件浏览', to: '/files' },
+      { label: '目录分析', to: '/files/analysis' },
+      { label: '文件操作', to: '/file-operations' },
+    ],
+  },
+  {
+    label: '任务与分析',
+    links: [
+      { label: 'Spark 作业', to: '/spark' },
+      { label: '日志分析', to: '/log-analysis' },
+      { label: '历史趋势', to: '/metadata/history' },
+    ],
+  },
+]
+
+const activeGroupLabel = computed(() => {
+  return navGroups.find((group) => group.links.some((link) => route.path === link.to))?.label
+})
+</script>
+
 <template>
   <header class="app-header">
     <RouterLink class="brand" to="/cluster" aria-label="返回集群状态首页">
@@ -8,12 +45,23 @@
       </span>
     </RouterLink>
 
-    <nav class="nav-links" aria-label="主导航">
-      <RouterLink to="/cluster">集群状态</RouterLink>
-      <RouterLink to="/files">文件浏览</RouterLink>
-      <RouterLink to="/files/analysis">目录分析</RouterLink>
-      <RouterLink to="/log-analysis">日志分析</RouterLink>
-      <RouterLink to="/file-operations">文件操作</RouterLink>
+    <nav class="nav-groups" aria-label="主导航">
+      <div
+        v-for="group in navGroups"
+        :key="group.label"
+        class="nav-group"
+        :class="{ 'is-active': activeGroupLabel === group.label }"
+      >
+        <button class="nav-group-trigger" type="button">
+          {{ group.label }}
+          <span aria-hidden="true">⌄</span>
+        </button>
+        <div class="nav-menu">
+          <RouterLink v-for="link in group.links" :key="link.to" :to="link.to">
+            {{ link.label }}
+          </RouterLink>
+        </div>
+      </div>
     </nav>
   </header>
 </template>
@@ -76,31 +124,92 @@
   white-space: nowrap;
 }
 
-.nav-links {
+.nav-groups {
   display: flex;
   flex: 0 0 auto;
-  gap: 6px;
+  gap: 10px;
 }
 
-.nav-links a {
+.nav-group {
+  position: relative;
+}
+
+.nav-group-trigger {
   min-height: 40px;
   display: inline-flex;
   align-items: center;
-  border-bottom: 2px solid transparent;
-  padding: 0 4px;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 16px;
+  color: #475569;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease,
+    background 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.nav-group:hover .nav-group-trigger,
+.nav-group:focus-within .nav-group-trigger,
+.nav-group.is-active .nav-group-trigger {
+  border-color: #bfdbfe;
+  color: #1e40af;
+  background: #eff6ff;
+  box-shadow: 0 8px 18px rgb(30 64 175 / 10%);
+}
+
+.nav-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 148px;
+  display: grid;
+  gap: 4px;
+  border: 1px solid #dbe4ef;
+  border-radius: 14px;
+  padding: 8px;
+  background: #ffffff;
+  box-shadow: 0 18px 40px rgb(15 23 42 / 14%);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.nav-group:hover .nav-menu,
+.nav-group:focus-within .nav-menu {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.nav-menu a {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  padding: 10px 12px;
   color: #475569;
   text-decoration: none;
   font-size: 14px;
   font-weight: 800;
+  white-space: nowrap;
   transition:
-    border-color 180ms ease,
-    color 180ms ease;
+    color 180ms ease,
+    background 180ms ease;
 }
 
-.nav-links a:hover,
-.nav-links a.router-link-active {
-  border-color: #1e40af;
+.nav-menu a:hover,
+.nav-menu a.router-link-active {
   color: #1e40af;
+  background: #eff6ff;
 }
 
 @media (max-width: 720px) {
@@ -112,6 +221,16 @@
 
   .brand strong {
     white-space: normal;
+  }
+
+  .nav-groups {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .nav-menu {
+    right: auto;
+    left: 0;
   }
 }
 </style>
