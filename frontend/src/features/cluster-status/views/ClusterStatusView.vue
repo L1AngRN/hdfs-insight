@@ -102,7 +102,29 @@
           :status="clusterStore.status.deadDataNodeCount > 0 ? 'danger' : 'normal'"
         />
       </div>
+      <section class="chart-section" aria-label="HDFS 集群图表">
+        <article class="chart-card">
+          <div class="chart-heading">
+            <div>
+              <p class="eyebrow eyebrow--dark">Storage</p>
+              <h3>容量使用分布</h3>
+            </div>
+            <span>{{ formatPercent(clusterStore.status.storage.usedPercent) }}</span>
+          </div>
+          <EChartPanel :option="storageChartOption" label="HDFS 容量使用饼图" />
+        </article>
 
+        <article class="chart-card">
+          <div class="chart-heading">
+            <div>
+              <p class="eyebrow eyebrow--dark">DataNode</p>
+              <h3>节点使用率排行</h3>
+            </div>
+            <span>{{ sortedDataNodes.length }} nodes</span>
+          </div>
+          <EChartPanel :option="dataNodeUsageChartOption" label="DataNode 使用率柱状图" />
+        </article>
+      </section>
       <section class="nodes-section" aria-labelledby="nodes-title">
         <div class="section-heading">
           <div>
@@ -129,6 +151,8 @@
 import { computed, onMounted } from 'vue'
 import DataNodeStatusCard from '@/features/cluster-status/components/DataNodeStatusCard.vue'
 import SummaryStatisticCard from '@/features/cluster-status/components/SummaryStatisticCard.vue'
+import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
+import type { EChartsOption } from 'echarts'
 import { useClusterStatusStore } from '@/features/cluster-status/stores/clusterStatus'
 import { formatBytes, formatDateTime, formatPercent } from '@/shared/utils/storageFormat'
 
@@ -143,6 +167,79 @@ const sortedDataNodes = computed(() =>
   ),
 )
 
+
+const storageChartOption = computed<EChartsOption>(() => {
+  const storage = clusterStore.status?.storage
+  const usedBytes = storage?.usedBytes ?? 0
+  const remainingBytes = storage?.remainingBytes ?? 0
+
+  return {
+    color: ['#1d4ed8', '#38bdf8'],
+    tooltip: {
+      trigger: 'item',
+      formatter: '{b}: {c}',
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { color: '#475569', fontWeight: 700 },
+    },
+    series: [
+      {
+        name: 'HDFS 容量',
+        type: 'pie',
+        radius: ['48%', '72%'],
+        center: ['50%', '44%'],
+        avoidLabelOverlap: true,
+        label: {
+          formatter: '{b}\n{d}%',
+          color: '#0f172a',
+          fontWeight: 800,
+        },
+        data: [
+          { name: '已用', value: usedBytes },
+          { name: '剩余', value: remainingBytes },
+        ],
+      },
+    ],
+  }
+})
+
+const dataNodeUsageChartOption = computed<EChartsOption>(() => {
+  const nodes = sortedDataNodes.value
+  const names = nodes.map((node) => node.hostName || node.name)
+  const usage = nodes.map((node) => Number(node.usedPercent.toFixed(2)))
+
+  return {
+    color: ['#0ea5e9'],
+    grid: { left: 44, right: 18, top: 26, bottom: 58 },
+    tooltip: {
+      trigger: 'axis',
+      formatter: '{b}: {c}%',
+    },
+    xAxis: {
+      type: 'category',
+      data: names,
+      axisLabel: { color: '#475569', interval: 0, rotate: names.length > 3 ? 28 : 0 },
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: 100,
+      axisLabel: { formatter: '{value}%', color: '#475569' },
+      splitLine: { lineStyle: { color: '#e2e8f0' } },
+    },
+    series: [
+      {
+        name: '使用率',
+        type: 'bar',
+        barMaxWidth: 38,
+        data: usage,
+        itemStyle: { borderRadius: [8, 8, 0, 0] },
+        label: { show: true, position: 'top', formatter: '{c}%', color: '#0f172a', fontWeight: 800 },
+      },
+    ],
+  }
+})
 const storageStatus = computed(() => {
   const usedPercent = clusterStore.status?.storage.usedPercent ?? 0
 
@@ -158,7 +255,9 @@ const storageStatus = computed(() => {
 })
 
 onMounted(() => {
-  void clusterStore.fetchStatus()
+  if (!clusterStore.status && !clusterStore.loading) {
+    void clusterStore.fetchStatus()
+  }
 })
 </script>
 
@@ -410,6 +509,45 @@ button:disabled {
   gap: 14px;
 }
 
+
+.chart-section {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 16px;
+}
+
+.chart-card {
+  border: 1px solid #d5deeb;
+  border-radius: 10px;
+  padding: 18px;
+  background:
+    linear-gradient(135deg, rgb(219 234 254 / 54%), transparent 42%),
+    #ffffff;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 6%);
+}
+
+.chart-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 8px;
+}
+
+.chart-heading h3 {
+  color: #0f172a;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.chart-heading span {
+  border-radius: 999px;
+  padding: 6px 10px;
+  color: #075985;
+  background: #e0f2fe;
+  font-size: 12px;
+  font-weight: 900;
+}
 .nodes-section {
   display: flex;
   flex-direction: column;
@@ -489,6 +627,7 @@ button:disabled {
     border-bottom: 0;
   }
 
+  .chart-section,
   .node-grid {
     grid-template-columns: 1fr;
   }

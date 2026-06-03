@@ -1,0 +1,231 @@
+package com.hdfsmanager.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+import javax.validation.constraints.NotBlank;
+
+@Validated
+@ConfigurationProperties(prefix = "spark")
+public class SparkProperties {
+
+    private boolean enabled = true;
+
+    @NotBlank
+    private String sparkHome;
+
+    @NotBlank
+    private String hadoopConfDir;
+
+    @NotBlank
+    private String master = "yarn";
+
+    @NotBlank
+    private String deployMode = "cluster";
+
+    @NotBlank
+    private String jobJar;
+
+    @NotBlank
+    private String logLevelJobClass = "com.hdfsmanager.spark.LogLevelAnalysisJob";
+
+    private int numExecutors = 2;
+
+    private String executorMemory = "1g";
+
+    private int executorCores = 2;
+
+    private String driverMemory = "1g";
+
+    private String yarnRestUrl = "http://master:8088";
+
+    @NotBlank
+    private String submitMode = "local";
+
+    private Remote remote = new Remote();
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public String getSparkHome() {
+        return sparkHome;
+    }
+
+    public void setSparkHome(String sparkHome) {
+        this.sparkHome = sparkHome;
+    }
+
+    public String getHadoopConfDir() {
+        return hadoopConfDir;
+    }
+
+    public void setHadoopConfDir(String hadoopConfDir) {
+        this.hadoopConfDir = hadoopConfDir;
+    }
+
+    public String getMaster() {
+        return master;
+    }
+
+    public void setMaster(String master) {
+        this.master = master;
+    }
+
+    public String getDeployMode() {
+        return deployMode;
+    }
+
+    public void setDeployMode(String deployMode) {
+        this.deployMode = deployMode;
+    }
+
+    public String getJobJar() {
+        return jobJar;
+    }
+
+    public void setJobJar(String jobJar) {
+        this.jobJar = jobJar;
+    }
+
+    public String getLogLevelJobClass() {
+        return logLevelJobClass;
+    }
+
+    public void setLogLevelJobClass(String logLevelJobClass) {
+        this.logLevelJobClass = logLevelJobClass;
+    }
+
+    public int getNumExecutors() {
+        return numExecutors;
+    }
+
+    public void setNumExecutors(int numExecutors) {
+        this.numExecutors = numExecutors;
+    }
+
+    public String getExecutorMemory() {
+        return executorMemory;
+    }
+
+    public void setExecutorMemory(String executorMemory) {
+        this.executorMemory = executorMemory;
+    }
+
+    public int getExecutorCores() {
+        return executorCores;
+    }
+
+    public void setExecutorCores(int executorCores) {
+        this.executorCores = executorCores;
+    }
+
+    public String getDriverMemory() {
+        return driverMemory;
+    }
+
+    public void setDriverMemory(String driverMemory) {
+        this.driverMemory = driverMemory;
+    }
+
+    public String getYarnRestUrl() {
+        return yarnRestUrl;
+    }
+
+    public void setYarnRestUrl(String yarnRestUrl) {
+        this.yarnRestUrl = yarnRestUrl;
+    }
+
+    public String getSubmitMode() {
+        return submitMode;
+    }
+
+    public void setSubmitMode(String submitMode) {
+        this.submitMode = submitMode;
+    }
+
+    public Remote getRemote() {
+        return remote;
+    }
+
+    public void setRemote(Remote remote) {
+        this.remote = remote;
+    }
+
+    public static class Remote {
+
+        private String host;
+
+        private int port = 22;
+
+        private String user;
+
+        private String privateKeyPath;
+
+        private int connectTimeoutMs = 10000;
+
+        private boolean strictHostKeyChecking = false;
+
+        private String runAsUser;
+
+        public String getHost() {
+            return host;
+        }
+
+        public void setHost(String host) {
+            this.host = host;
+        }
+
+        public int getPort() {
+            return port;
+        }
+
+        public void setPort(int port) {
+            this.port = port;
+        }
+
+        public String getUser() {
+            return user;
+        }
+
+        public void setUser(String user) {
+            this.user = user;
+        }
+
+        public String getPrivateKeyPath() {
+            return privateKeyPath;
+        }
+
+        public void setPrivateKeyPath(String privateKeyPath) {
+            this.privateKeyPath = privateKeyPath;
+        }
+
+        public int getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(int connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public boolean isStrictHostKeyChecking() {
+            return strictHostKeyChecking;
+        }
+
+        public void setStrictHostKeyChecking(boolean strictHostKeyChecking) {
+            this.strictHostKeyChecking = strictHostKeyChecking;
+        }
+
+        public String getRunAsUser() {
+            return runAsUser;
+        }
+
+        public void setRunAsUser(String runAsUser) {
+            this.runAsUser = runAsUser;
+        }
+    }
+}

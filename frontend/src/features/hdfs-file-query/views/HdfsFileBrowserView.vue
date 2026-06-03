@@ -123,16 +123,18 @@ async function loadBrowser() {
   currentPath.value = normalizePath(pathInput.value)
   detail.value = null
   try {
-    const [listResult, summaryResult] = await Promise.all([
-      listFiles(currentPath.value),
-      getDirectorySummary(currentPath.value),
-    ])
-    files.value = listResult
-    summary.value = summaryResult
+    files.value = await listFiles(currentPath.value)
   } catch (error) {
     errorMessage.value = getErrorMessage(error)
+    return
   } finally {
     loading.value = false
+  }
+
+  try {
+    summary.value = await getDirectorySummary(currentPath.value)
+  } catch {
+    summary.value = null
   }
 }
 

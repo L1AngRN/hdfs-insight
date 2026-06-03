@@ -8,8 +8,8 @@ spring:
     name: hdfs-manager-backend
   servlet:
     multipart:
-      max-file-size: 512MB
-      max-request-size: 512MB
+      max-file-size: 2048MB
+      max-request-size: 2048MB
 
 hdfs:
   default-fs: ${HDFS_DEFAULT_FS:hdfs://localhost:8020}
@@ -17,3 +17,28 @@ hdfs:
   user: ${HDFS_USER:hadoop}
   connection-timeout-ms: ${HDFS_CONNECTION_TIMEOUT_MS:5000}
   read-timeout-ms: ${HDFS_READ_TIMEOUT_MS:10000}
+
+hbase:
+  enabled: ${HBASE_ENABLED:true}
+  zookeeper-quorum: ${HBASE_ZK_QUORUM:master,worker1,worker2}
+  zookeeper-port: ${HBASE_ZK_PORT:2181}
+  zookeeper-znode: ${HBASE_ZK_ZNODE:/hbase}
+  namespace: ${HBASE_NAMESPACE:hdfs_meta}
+  rpc-timeout-ms: ${HBASE_RPC_TIMEOUT_MS:30000}
+  client-operation-timeout-ms: ${HBASE_CLIENT_OP_TIMEOUT_MS:30000}
+  client-scanner-timeout-ms: ${HBASE_CLIENT_SCANNER_TIMEOUT_MS:60000}
+
+spark:
+  enabled: ${SPARK_ENABLED:true}
+  spark-home: ${SPARK_HOME:/opt/module/spark}
+  hadoop-conf-dir: ${HADOOP_CONF_DIR:/opt/module/hadoop-3.3.6/etc/hadoop}
+  master: ${SPARK_MASTER:yarn}
+  deploy-mode: ${SPARK_DEPLOY_MODE:cluster}
+  job-jar: ${SPARK_JOB_JAR:/home/hadoop/spark-jobs/hdfs-analysis-spark-1.0.0.jar}
+  log-level-job-class: com.hdfsmanager.spark.LogLevelAnalysisJob
+  num-executors: ${SPARK_NUM_EXECUTORS:2}
+  executor-memory: ${SPARK_EXECUTOR_MEMORY:1g}
+  executor-cores: ${SPARK_EXECUTOR_CORES:1}
+  driver-memory: ${SPARK_DRIVER_MEMORY:512m}
+  yarn-rest-url: ${SPARK_YARN_REST_URL:http://master:8088}
+

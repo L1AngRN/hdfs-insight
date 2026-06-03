@@ -37,6 +37,21 @@ const router = createRouter({
       name: 'hdfs-file-operations',
       component: () => import('@/features/hdfs-file-operations/views/HdfsFileOperationsView.vue'),
     },
+    {
+      path: '/spark',
+      name: 'spark-jobs',
+      component: () => import('@/features/spark-jobs/views/SparkJobsView.vue'),
+    },
+    {
+      path: '/metadata/history',
+      name: 'metadata-history',
+      component: () => import('@/features/metadata-history/views/MetadataHistoryView.vue'),
+    },
+    {
+      path: '/benchmark',
+      name: 'benchmark',
+      component: () => import('@/features/benchmark/views/BenchmarkView.vue'),
+    },
   ],
 })
 

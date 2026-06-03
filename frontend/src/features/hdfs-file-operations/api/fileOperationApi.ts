@@ -8,6 +8,7 @@ import type {
 } from '@/features/hdfs-file-operations/types/fileOperation'
 
 const FILE_OPERATION_TIMEOUT_MS = 120000
+const LARGE_FILE_OPERATION_TIMEOUT_MS = 30 * 60 * 1000
 
 function unwrapOperationResult(body: ApiResponse<FileOperationResult>): FileOperationResult {
   if (!body.success || !body.data) {
@@ -36,7 +37,7 @@ export async function uploadHdfsFile(
   formData.append('overwrite', String(overwrite))
 
   const response = await request.post<ApiResponse<FileOperationResult>>('/files/upload', formData, {
-    timeout: FILE_OPERATION_TIMEOUT_MS,
+    timeout: LARGE_FILE_OPERATION_TIMEOUT_MS,
   })
   return unwrapOperationResult(response.data)
 }
@@ -78,7 +79,7 @@ export async function overwriteHdfsFile(file: File, targetPath: string): Promise
   formData.append('targetPath', targetPath)
 
   const response = await request.post<ApiResponse<FileOperationResult>>('/files/overwrite', formData, {
-    timeout: FILE_OPERATION_TIMEOUT_MS,
+    timeout: LARGE_FILE_OPERATION_TIMEOUT_MS,
   })
   return unwrapOperationResult(response.data)
 }

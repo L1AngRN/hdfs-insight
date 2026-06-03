@@ -7,11 +7,16 @@ import com.hdfsmanager.directoryanalysis.dto.DataNodeBlockStatResponse;
 import com.hdfsmanager.directoryanalysis.dto.DirectoryAnalysisRequest;
 import com.hdfsmanager.directoryanalysis.dto.DirectoryAnalysisTaskResponse;
 import com.hdfsmanager.infrastructure.hdfs.HdfsFileSystemProvider;
+import com.hdfsmanager.metadata.dto.DirectoryAnalysisSnapshot;
+import com.hdfsmanager.metadata.service.HBaseMetadataService;
 import org.apache.hadoop.fs.BlockLocation;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.LocatedFileStatus;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.fs.RemoteIterator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.PreDestroy;
@@ -37,12 +42,17 @@ public class DirectoryAnalysisServiceImpl implements DirectoryAnalysisService {
     private static final int MAX_ALLOWED_FILES = 10000;
     private static final List<String> SIZE_BUCKETS = Arrays.asList("0 B", "1 B-1 MB", "1 MB-128 MB", "128 MB-1 GB", ">=1 GB");
 
+    private static final Logger LOG = LoggerFactory.getLogger(DirectoryAnalysisServiceImpl.class);
+
     private final HdfsFileSystemProvider fileSystemProvider;
+    private final ObjectProvider<HBaseMetadataService> metadataServiceProvider;
     private final ExecutorService executorService;
     private final Map<String, DirectoryAnalysisTask> tasks = new ConcurrentHashMap<>();
 
-    public DirectoryAnalysisServiceImpl(HdfsFileSystemProvider fileSystemProvider) {
+    public DirectoryAnalysisServiceImpl(HdfsFileSystemProvider fileSystemProvider,
+                                        ObjectProvider<HBaseMetadataService> metadataServiceProvider) {
         this.fileSystemProvider = fileSystemProvider;
+        this.metadataServiceProvider = metadataServiceProvider;
         this.executorService = Executors.newFixedThreadPool(2);
     }
 
@@ -97,6 +107,34 @@ public class DirectoryAnalysisServiceImpl implements DirectoryAnalysisService {
             task.errorMessage = exception.getMessage();
         } finally {
             task.finishedAt = Instant.now();
+            if (task.status == AnalysisTaskStatus.SUCCESS) {
+                persistSnapshot(task);
+            }
+        }
+    }
+
+    private void persistSnapshot(DirectoryAnalysisTask task) {
+        HBaseMetadataService metadataService = metadataServiceProvider.getIfAvailable();
+        if (metadataService == null || !metadataService.isEnabled()) {
+            return;
+        }
+        try {
+            List<DirectoryAnalysisSnapshot.DataNodeBlockStat> nodeStats = task.dataNodeBlockStats.entrySet().stream()
+                    .map(entry -> new DirectoryAnalysisSnapshot.DataNodeBlockStat(entry.getKey(), entry.getValue()))
+                    .collect(Collectors.toList());
+            DirectoryAnalysisSnapshot snapshot = new DirectoryAnalysisSnapshot(
+                    task.path,
+                    task.scannedFileCount,
+                    task.totalBlockCount,
+                    task.totalBlockInstanceCount,
+                    task.truncated,
+                    new LinkedHashMap<>(task.fileTypeStats),
+                    new LinkedHashMap<>(task.fileSizeBucketStats),
+                    nodeStats,
+                    task.finishedAt != null ? task.finishedAt : Instant.now());
+            metadataService.saveDirectoryAnalysis(snapshot);
+        } catch (RuntimeException exception) {
+            LOG.warn("Failed to persist directory analysis snapshot for {}: {}", task.path, exception.getMessage());
         }
     }
 

@@ -5,6 +5,8 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
     SUCCESS("SUCCESS", "OK", HttpStatus.OK),
     HDFS_UNAVAILABLE("HDFS_UNAVAILABLE", "HDFS service is unavailable", HttpStatus.SERVICE_UNAVAILABLE),
+    HBASE_UNAVAILABLE("HBASE_UNAVAILABLE", "HBase service is unavailable", HttpStatus.SERVICE_UNAVAILABLE),
+    SPARK_JOB_FAILED("SPARK_JOB_FAILED", "Spark job submission failed", HttpStatus.INTERNAL_SERVER_ERROR),
     INTERNAL_ERROR("INTERNAL_ERROR", "Internal server error", HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final String code;

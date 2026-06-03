@@ -4,16 +4,22 @@ import com.hdfsmanager.common.error.HdfsOperationException;
 import com.hdfsmanager.infrastructure.hdfs.HdfsFileSystemProvider;
 import com.hdfsmanager.loganalysis.dto.LogLevelAnalysisResponse;
 import com.hdfsmanager.loganalysis.dto.LogLevelStatResponse;
+import com.hdfsmanager.metadata.dto.LogLevelSnapshot;
+import com.hdfsmanager.metadata.service.HBaseMetadataService;
 import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,18 +36,23 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
     private static final long MAX_ALLOWED_BYTES = 50L * 1024L * 1024L;
     private static final List<String> LEVELS = Arrays.asList("INFO", "WARN", "ERROR", "DEBUG", "TRACE", "OTHER");
     private static final Pattern[] LEVEL_PATTERNS = new Pattern[]{
-            Pattern.compile("^\\d{4}-\\d{2}-\\d{2}.*\\b(INFO|WARN|ERROR|DEBUG|TRACE)\\b"),
-            Pattern.compile("^.*\\[(INFO|WARN|ERROR|DEBUG|TRACE)]"),
-            Pattern.compile("^.*\\b(INFO|WARN|ERROR|DEBUG|TRACE):"),
-            Pattern.compile("^.*\"level\"\\s*:\\s*\"(INFO|WARN|ERROR|DEBUG|TRACE)\".*")
+            Pattern.compile("^.*\"level\"\\s*:\\s*\"(INFO|WARN|WARNING|ERROR|DEBUG|TRACE)\".*", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("^.*\\[(INFO|WARN|WARNING|ERROR|DEBUG|TRACE)]", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("^.*\\b(INFO|WARN|WARNING|ERROR|DEBUG|TRACE):", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("^.*\\b(INFO|WARN|WARNING|ERROR|DEBUG|TRACE)\\b.*", Pattern.CASE_INSENSITIVE)
     };
     private static final List<String> UNSUPPORTED_SUFFIXES = Arrays.asList(
             ".gz", ".zip", ".bz2", ".xz", ".snappy", ".parquet", ".orc", ".avro", ".jar", ".class");
 
-    private final HdfsFileSystemProvider fileSystemProvider;
+    private static final Logger LOG = LoggerFactory.getLogger(LogAnalysisServiceImpl.class);
 
-    public LogAnalysisServiceImpl(HdfsFileSystemProvider fileSystemProvider) {
+    private final HdfsFileSystemProvider fileSystemProvider;
+    private final ObjectProvider<HBaseMetadataService> metadataServiceProvider;
+
+    public LogAnalysisServiceImpl(HdfsFileSystemProvider fileSystemProvider,
+                                  ObjectProvider<HBaseMetadataService> metadataServiceProvider) {
         this.fileSystemProvider = fileSystemProvider;
+        this.metadataServiceProvider = metadataServiceProvider;
     }
 
     @Override
@@ -53,6 +64,7 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
         }
         rejectUnsupportedType(targetPath);
         long limit = normalizeMaxBytes(maxBytes);
+        long startedAt = System.currentTimeMillis();
         try (FileSystem fileSystem = createFileSystem()) {
             Path hdfsPath = new Path(targetPath);
             if (!fileSystem.exists(hdfsPath)) {
@@ -82,6 +94,8 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
                     }
                 }
             }
+            long durationMs = System.currentTimeMillis() - startedAt;
+            persistSnapshot(targetPath, status.getLen(), analyzedBytes, counts, durationMs);
             return new LogLevelAnalysisResponse(targetPath, status.getLen(), sampleMode, startOffset, analyzedBytes,
                     limit, toStats(counts), matched[0]);
         } catch (IOException exception) {
@@ -89,17 +103,49 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
         }
     }
 
-    private String matchLevel(String line) {
+    private void persistSnapshot(String path, long fileSizeBytes, long analyzedBytes,
+                                 Map<String, Long> counts, long durationMs) {
+        HBaseMetadataService metadataService = metadataServiceProvider.getIfAvailable();
+        if (metadataService == null || !metadataService.isEnabled()) {
+            return;
+        }
+        try {
+            LogLevelSnapshot snapshot = new LogLevelSnapshot(
+                    path,
+                    "online",
+                    fileSizeBytes,
+                    analyzedBytes,
+                    new LinkedHashMap<>(counts),
+                    durationMs,
+                    Instant.now());
+            metadataService.saveLogLevelStat(snapshot);
+        } catch (RuntimeException exception) {
+            LOG.warn("Failed to persist log level snapshot for {}: {}", path, exception.getMessage());
+        }
+    }
+
+    String matchLevel(String line) {
         if (line == null || line.isEmpty()) {
             return "OTHER";
         }
         for (Pattern pattern : LEVEL_PATTERNS) {
             Matcher matcher = pattern.matcher(line);
             if (matcher.matches()) {
-                return matcher.group(1);
+                return normalizeLevel(matcher.group(1));
             }
         }
         return "OTHER";
+    }
+
+    private String normalizeLevel(String rawLevel) {
+        if (rawLevel == null) {
+            return "OTHER";
+        }
+        String level = rawLevel.toUpperCase(Locale.ROOT);
+        if ("WARNING".equals(level)) {
+            return "WARN";
+        }
+        return LEVELS.contains(level) ? level : "OTHER";
     }
 
     private Map<String, Long> initialCounts() {
@@ -160,3 +206,4 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
         return normalized;
     }
 }
+
