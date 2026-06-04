@@ -1,25 +1,38 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getHdfsClusterStatus } from '@/features/cluster-status/api/clusterApi'
+import { getHdfsClusterStatus, getYarnClusterStatus } from '@/features/cluster-status/api/clusterApi'
 import { getErrorMessage } from '@/shared/api/request'
-import type { HdfsClusterStatus } from '@/features/cluster-status/types/cluster'
+import type { HdfsClusterStatus, YarnClusterStatus } from '@/features/cluster-status/types/cluster'
 
 export const useClusterStatusStore = defineStore('clusterStatus', () => {
   const status = ref<HdfsClusterStatus | null>(null)
+  const yarnStatus = ref<YarnClusterStatus | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const yarnError = ref<string | null>(null)
   const lastLoadedAt = ref<string | null>(null)
   const isAvailable = computed(() => status.value !== null && error.value === null)
 
   async function fetchStatus() {
     loading.value = true
     error.value = null
+    yarnError.value = null
 
     try {
-      status.value = await getHdfsClusterStatus()
+      const [hdfsStatus, yarnResult] = await Promise.all([
+        getHdfsClusterStatus(),
+        getYarnClusterStatus()
+          .then((data) => ({ data, error: null }))
+          .catch((err) => ({ data: null, error: getErrorMessage(err) })),
+      ])
+
+      status.value = hdfsStatus
+      yarnStatus.value = yarnResult.data
+      yarnError.value = yarnResult.error
       lastLoadedAt.value = new Date().toISOString()
     } catch (err) {
       status.value = null
+      yarnStatus.value = null
       error.value = getErrorMessage(err)
     } finally {
       loading.value = false
@@ -30,5 +43,5 @@ export const useClusterStatusStore = defineStore('clusterStatus', () => {
     await fetchStatus()
   }
 
-  return { status, loading, error, lastLoadedAt, isAvailable, fetchStatus, refresh }
+  return { status, yarnStatus, loading, error, yarnError, lastLoadedAt, isAvailable, fetchStatus, refresh }
 })

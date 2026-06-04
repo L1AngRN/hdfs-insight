@@ -18,6 +18,11 @@ hdfs:
   connection-timeout-ms: ${HDFS_CONNECTION_TIMEOUT_MS:5000}
   read-timeout-ms: ${HDFS_READ_TIMEOUT_MS:10000}
 
+yarn:
+  resource-manager-rest-url: ${YARN_RM_REST_URL:http://master:8088}
+  connection-timeout-ms: ${YARN_CONNECTION_TIMEOUT_MS:5000}
+  read-timeout-ms: ${YARN_READ_TIMEOUT_MS:10000}
+
 hbase:
   enabled: ${HBASE_ENABLED:true}
   zookeeper-quorum: ${HBASE_ZK_QUORUM:master,worker1,worker2}
@@ -30,6 +35,7 @@ hbase:
 
 spark:
   enabled: ${SPARK_ENABLED:true}
+  submit-mode: ${SPARK_SUBMIT_MODE:local}
   spark-home: ${SPARK_HOME:/opt/module/spark}
   hadoop-conf-dir: ${HADOOP_CONF_DIR:/opt/module/hadoop-3.3.6/etc/hadoop}
   master: ${SPARK_MASTER:yarn}
@@ -41,4 +47,12 @@ spark:
   executor-cores: ${SPARK_EXECUTOR_CORES:1}
   driver-memory: ${SPARK_DRIVER_MEMORY:512m}
   yarn-rest-url: ${SPARK_YARN_REST_URL:http://master:8088}
+  remote:
+    host: ${SPARK_REMOTE_HOST:}
+    port: ${SPARK_REMOTE_PORT:22}
+    user: ${SPARK_REMOTE_USER:}
+    private-key-path: ${SPARK_REMOTE_PRIVATE_KEY_PATH:}
+    connect-timeout-ms: ${SPARK_REMOTE_CONNECT_TIMEOUT_MS:10000}
+    strict-host-key-checking: ${SPARK_REMOTE_STRICT_HOST_KEY_CHECKING:false}
+    run-as-user: ${SPARK_REMOTE_RUN_AS_USER:}
 

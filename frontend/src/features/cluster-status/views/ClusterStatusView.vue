@@ -75,6 +75,39 @@
         </div>
       </dl>
 
+      <section class="verification-panel" aria-labelledby="verification-title">
+        <div class="section-heading section-heading--plain">
+          <div>
+            <p class="eyebrow eyebrow--dark">Course Check</p>
+            <h3 id="verification-title">Hadoop 集群环境验证</h3>
+          </div>
+          <span>HDFS / YARN 一主二从部署检查</span>
+        </div>
+
+        <div class="verification-grid">
+          <article class="verification-card verification-card--success">
+            <span class="verification-label">HDFS NameNode</span>
+            <strong>已连接</strong>
+            <p>{{ clusterStore.status.defaultFs }}</p>
+          </article>
+          <article class="verification-card" :class="hdfsNodeStatusClass">
+            <span class="verification-label">HDFS DataNode</span>
+            <strong>{{ dataNodeCheckText }}</strong>
+            <p>当前存活 {{ clusterStore.status.liveDataNodeCount }} 个，异常 {{ clusterStore.status.deadDataNodeCount }} 个。</p>
+          </article>
+          <article class="verification-card" :class="yarnStatusClass">
+            <span class="verification-label">YARN ResourceManager</span>
+            <strong>{{ yarnResourceManagerText }}</strong>
+            <p>{{ yarnResourceManagerDescription }}</p>
+          </article>
+          <article class="verification-card" :class="yarnStatusClass">
+            <span class="verification-label">YARN NodeManager</span>
+            <strong>{{ nodeManagerCheckText }}</strong>
+            <p>{{ nodeManagerDescription }}</p>
+          </article>
+        </div>
+      </section>
+
       <div class="summary-grid">
         <SummaryStatisticCard
           title="总容量"
@@ -125,6 +158,37 @@
           <EChartPanel :option="dataNodeUsageChartOption" label="DataNode 使用率柱状图" />
         </article>
       </section>
+      <section v-if="clusterStore.yarnStatus" class="nodes-section" aria-labelledby="yarn-nodes-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow eyebrow--dark">NodeManagers</p>
+            <h3 id="yarn-nodes-title">YARN 节点列表</h3>
+          </div>
+          <span>共 {{ clusterStore.yarnStatus.nodes.length }} 个节点</span>
+        </div>
+
+        <div class="yarn-node-grid">
+          <article v-for="node in clusterStore.yarnStatus.nodes" :key="node.id" class="yarn-node-card">
+            <div class="yarn-node-header">
+              <div>
+                <h4>{{ node.hostName || node.id }}</h4>
+                <p>{{ node.id }}</p>
+              </div>
+              <span class="status-badge" :class="node.state === 'RUNNING' ? 'status-badge--live' : 'status-badge--dead'">
+                {{ node.state }}
+              </span>
+            </div>
+            <dl class="yarn-node-metrics">
+              <div><dt>角色</dt><dd>NodeManager</dd></div>
+              <div><dt>机架</dt><dd>{{ node.rack || '-' }}</dd></div>
+              <div><dt>已用内存</dt><dd>{{ node.usedMemoryMb }} MB</dd></div>
+              <div><dt>可用内存</dt><dd>{{ node.availableMemoryMb }} MB</dd></div>
+              <div><dt>容器数</dt><dd>{{ node.containerCount }}</dd></div>
+              <div><dt>Web UI</dt><dd>{{ node.httpAddress || '-' }}</dd></div>
+            </dl>
+          </article>
+        </div>
+      </section>
       <section class="nodes-section" aria-labelledby="nodes-title">
         <div class="section-heading">
           <div>
@@ -166,6 +230,92 @@ const sortedDataNodes = computed(() =>
     }),
   ),
 )
+
+const expectedDataNodeCount = 2
+
+const dataNodeCheckText = computed(() => {
+  const liveCount = clusterStore.status?.liveDataNodeCount ?? 0
+  const deadCount = clusterStore.status?.deadDataNodeCount ?? 0
+
+  if (liveCount >= expectedDataNodeCount && deadCount === 0) {
+    return `一主二从 HDFS 正常：${liveCount}/${expectedDataNodeCount}`
+  }
+
+  if (liveCount > 0) {
+    return `部分 DataNode 可用：${liveCount}/${expectedDataNodeCount}`
+  }
+
+  return '未检测到存活 DataNode'
+})
+
+const hdfsNodeStatusClass = computed(() => {
+  const liveCount = clusterStore.status?.liveDataNodeCount ?? 0
+  const deadCount = clusterStore.status?.deadDataNodeCount ?? 0
+
+  if (liveCount >= expectedDataNodeCount && deadCount === 0) {
+    return 'verification-card--success'
+  }
+
+  return 'verification-card--warning'
+})
+
+const yarnResourceManagerText = computed(() => {
+  if (clusterStore.yarnStatus) {
+    return '已连接'
+  }
+
+  return '查询失败'
+})
+
+const yarnResourceManagerDescription = computed(() => {
+  if (clusterStore.yarnStatus) {
+    return clusterStore.yarnStatus.resourceManagerUrl
+  }
+
+  return clusterStore.yarnError ?? '未获取到 ResourceManager 状态。'
+})
+
+const nodeManagerCheckText = computed(() => {
+  const yarnStatus = clusterStore.yarnStatus
+
+  if (!yarnStatus) {
+    return '未获取到 NodeManager'
+  }
+
+  if (yarnStatus.runningNodeManagerCount >= expectedDataNodeCount && yarnStatus.unhealthyNodeManagerCount === 0) {
+    return `一主二从 YARN 正常：${yarnStatus.runningNodeManagerCount}/${expectedDataNodeCount}`
+  }
+
+  if (yarnStatus.runningNodeManagerCount > 0) {
+    return `部分 NodeManager 可用：${yarnStatus.runningNodeManagerCount}/${expectedDataNodeCount}`
+  }
+
+  return '未检测到运行中的 NodeManager'
+})
+
+const nodeManagerDescription = computed(() => {
+  const yarnStatus = clusterStore.yarnStatus
+
+  if (!yarnStatus) {
+    return clusterStore.yarnError ?? '请确认 ResourceManager REST 服务是否可访问。'
+  }
+
+  return `当前 RUNNING ${yarnStatus.runningNodeManagerCount} 个，异常 ${yarnStatus.unhealthyNodeManagerCount} 个。`
+})
+
+const yarnStatusClass = computed(() => {
+  const yarnStatus = clusterStore.yarnStatus
+
+  if (!yarnStatus) {
+    return 'verification-card--danger'
+  }
+
+  if (yarnStatus.runningNodeManagerCount >= expectedDataNodeCount && yarnStatus.unhealthyNodeManagerCount === 0) {
+    return 'verification-card--success'
+  }
+
+  return 'verification-card--warning'
+})
 
 
 const storageChartOption = computed<EChartsOption>(() => {
@@ -509,6 +659,80 @@ button:disabled {
   gap: 14px;
 }
 
+.verification-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border: 1px solid #d5deeb;
+  border-radius: 10px;
+  padding: 18px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
+}
+
+.section-heading--plain {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.verification-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.verification-card {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #2563eb;
+  border-radius: 8px;
+  padding: 14px;
+  background: #f8fafc;
+}
+
+.verification-card--success {
+  border-left-color: #15803d;
+}
+
+.verification-card--warning {
+  border-left-color: #d97706;
+}
+
+.verification-card--danger {
+  border-left-color: #dc2626;
+}
+
+.verification-card--pending {
+  border-left-color: #64748b;
+}
+
+.verification-label {
+  display: block;
+  margin-bottom: 8px;
+  color: #51657d;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.verification-card strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #0f172a;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.verification-card p {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  color: #51657d;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
 
 .chart-section {
   display: grid;
@@ -581,6 +805,100 @@ button:disabled {
   gap: 16px;
 }
 
+.yarn-node-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.yarn-node-card {
+  border: 1px solid #d5deeb;
+  border-radius: 8px;
+  padding: 18px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
+}
+
+.yarn-node-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.yarn-node-header h4,
+.yarn-node-header p,
+.yarn-node-metrics {
+  margin: 0;
+}
+
+.yarn-node-header h4 {
+  overflow-wrap: anywhere;
+  color: #0f172a;
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.yarn-node-header p {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  color: #51657d;
+  font-size: 13px;
+}
+
+.status-badge {
+  flex: 0 0 auto;
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.status-badge--live {
+  color: #166534;
+  background: #f0fdf4;
+}
+
+.status-badge--dead {
+  color: #991b1b;
+  background: #fff1f2;
+}
+
+.yarn-node-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.yarn-node-metrics div {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 11px;
+  background: #f8fafc;
+}
+
+.yarn-node-metrics dt {
+  margin-bottom: 6px;
+  color: #51657d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.yarn-node-metrics dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 800;
+}
+
 .state-panel {
   padding: 30px;
   border: 1px dashed #94a3b8;
@@ -611,6 +929,10 @@ button:disabled {
   .summary-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .verification-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 900px) {
@@ -628,6 +950,7 @@ button:disabled {
   }
 
   .chart-section,
+  .yarn-node-grid,
   .node-grid {
     grid-template-columns: 1fr;
   }
@@ -641,6 +964,18 @@ button:disabled {
   }
 
   .summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .verification-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .yarn-node-header {
+    flex-direction: column;
+  }
+
+  .yarn-node-metrics {
     grid-template-columns: 1fr;
   }
 }

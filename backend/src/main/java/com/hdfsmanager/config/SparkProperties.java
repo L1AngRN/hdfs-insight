@@ -37,7 +37,7 @@ public class SparkProperties {
 
     private String driverMemory = "1g";
 
-    private String yarnRestUrl = "http://master:8088";
+    private String yarnRestUrl = "http://localhost:8088";
 
     @NotBlank
     private String submitMode = "local";

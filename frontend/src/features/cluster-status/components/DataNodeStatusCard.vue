@@ -47,6 +47,14 @@
 
     <dl class="node-footnote">
       <div>
+        <dt>角色</dt>
+        <dd>DataNode</dd>
+      </div>
+      <div>
+        <dt>网络位置</dt>
+        <dd>{{ node.networkLocation || '-' }}</dd>
+      </div>
+      <div>
         <dt>连接数</dt>
         <dd>{{ node.xceiverCount }}</dd>
       </div>

@@ -29,3 +29,25 @@ export interface HdfsClusterStatus {
   dataNodes: DataNodeInfo[]
   collectedAt: string
 }
+
+export interface YarnNodeInfo {
+  id: string
+  hostName: string
+  httpAddress: string
+  state: string
+  rack: string
+  usedMemoryMb: number
+  availableMemoryMb: number
+  containerCount: number
+  healthReport: string
+  lastHealthUpdate: string | null
+}
+
+export interface YarnClusterStatus {
+  resourceManagerUrl: string
+  totalNodeManagerCount: number
+  runningNodeManagerCount: number
+  unhealthyNodeManagerCount: number
+  nodes: YarnNodeInfo[]
+  collectedAt: string
+}

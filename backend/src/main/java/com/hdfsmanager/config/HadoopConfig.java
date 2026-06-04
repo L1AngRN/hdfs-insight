@@ -9,7 +9,7 @@ import org.springframework.core.io.ResourceLoader;
 import java.io.IOException;
 
 @org.springframework.context.annotation.Configuration
-@EnableConfigurationProperties(HadoopProperties.class)
+@EnableConfigurationProperties({HadoopProperties.class, YarnProperties.class})
 public class HadoopConfig {
 
     @Bean
