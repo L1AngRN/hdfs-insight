@@ -1,6 +1,9 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { getHdfsClusterStatus, getYarnClusterStatus } from '@/features/cluster-status/api/clusterApi'
+import {
+  getHdfsClusterStatus,
+  getYarnClusterStatus,
+} from '@/features/cluster-status/api/clusterApi'
 import { getErrorMessage } from '@/shared/api/request'
 import type { HdfsClusterStatus, YarnClusterStatus } from '@/features/cluster-status/types/cluster'
 
@@ -18,30 +21,36 @@ export const useClusterStatusStore = defineStore('clusterStatus', () => {
     error.value = null
     yarnError.value = null
 
-    try {
-      const [hdfsStatus, yarnResult] = await Promise.all([
-        getHdfsClusterStatus(),
-        getYarnClusterStatus()
-          .then((data) => ({ data, error: null }))
-          .catch((err) => ({ data: null, error: getErrorMessage(err) })),
-      ])
+    const [hdfsResult, yarnResult] = await Promise.all([
+      getHdfsClusterStatus()
+        .then((data) => ({ data, error: null }))
+        .catch((err) => ({ data: null, error: getErrorMessage(err) })),
+      getYarnClusterStatus()
+        .then((data) => ({ data, error: null }))
+        .catch((err) => ({ data: null, error: getErrorMessage(err) })),
+    ])
 
-      status.value = hdfsStatus
-      yarnStatus.value = yarnResult.data
-      yarnError.value = yarnResult.error
-      lastLoadedAt.value = new Date().toISOString()
-    } catch (err) {
-      status.value = null
-      yarnStatus.value = null
-      error.value = getErrorMessage(err)
-    } finally {
-      loading.value = false
-    }
+    status.value = hdfsResult.data
+    error.value = hdfsResult.error
+    yarnStatus.value = yarnResult.data
+    yarnError.value = yarnResult.error
+    lastLoadedAt.value = new Date().toISOString()
+    loading.value = false
   }
 
   async function refresh() {
     await fetchStatus()
   }
 
-  return { status, yarnStatus, loading, error, yarnError, lastLoadedAt, isAvailable, fetchStatus, refresh }
+  return {
+    status,
+    yarnStatus,
+    loading,
+    error,
+    yarnError,
+    lastLoadedAt,
+    isAvailable,
+    fetchStatus,
+    refresh,
+  }
 })

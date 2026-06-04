@@ -2,9 +2,9 @@
   <section class="cluster-page" :aria-busy="clusterStore.loading">
     <div class="hero-panel">
       <div class="hero-copy">
-        <p class="eyebrow">Cluster Status</p>
-        <h2>HDFS 集群状态</h2>
-        <p>实时查看 NameNode、容量占用和 DataNode 健康状态。</p>
+        <p class="eyebrow">Cluster Overview</p>
+        <h2>集群运行概览</h2>
+        <p>查看 HDFS、YARN、DataNode 和 NodeManager 的连接状态、容量使用和节点健康情况。</p>
       </div>
       <button type="button" :disabled="clusterStore.loading" @click="clusterStore.refresh">
         {{ clusterStore.loading ? '刷新中...' : '刷新状态' }}
@@ -46,21 +46,40 @@
             <span class="skeleton-line skeleton-line--medium"></span>
             <span class="skeleton-line"></span>
             <div class="node-skeleton-metrics">
-              <span v-for="metric in 6" :key="`node-${item}-metric-${metric}`" class="skeleton-tile"></span>
+              <span
+                v-for="metric in 6"
+                :key="`node-${item}-metric-${metric}`"
+                class="skeleton-tile"
+              ></span>
             </div>
           </article>
         </div>
       </section>
     </div>
 
-    <div v-else-if="clusterStore.error" class="state-panel state-panel--error">
-      <strong>无法获取 HDFS 集群状态</strong>
-      <p>{{ clusterStore.error }}</p>
+    <div
+      v-else-if="!clusterStore.status && !clusterStore.yarnStatus"
+      class="state-panel state-panel--error"
+    >
+      <strong>无法获取集群状态</strong>
+      <p>HDFS：{{ clusterStore.error ?? '未获取到状态。' }}</p>
+      <p>YARN：{{ clusterStore.yarnError ?? '未获取到状态。' }}</p>
       <button type="button" @click="clusterStore.refresh">重试</button>
     </div>
 
-    <template v-else-if="clusterStore.status">
-      <dl class="meta-bar">
+    <template v-else>
+      <div v-if="clusterStore.error || clusterStore.yarnError" class="status-alerts" role="alert">
+        <div v-if="clusterStore.error" class="status-alert status-alert--danger">
+          <strong>HDFS 状态获取失败</strong>
+          <p>{{ clusterStore.error }}</p>
+        </div>
+        <div v-if="clusterStore.yarnError" class="status-alert status-alert--warning">
+          <strong>YARN 状态获取失败</strong>
+          <p>{{ clusterStore.yarnError }}。Spark 作业提交和 YARN 节点监控可能暂时不可用。</p>
+        </div>
+      </div>
+
+      <dl v-if="clusterStore.status" class="meta-bar">
         <div>
           <dt>NameNode</dt>
           <dd>{{ clusterStore.status.nameNodeUri }}</dd>
@@ -78,29 +97,29 @@
       <section class="verification-panel" aria-labelledby="verification-title">
         <div class="section-heading section-heading--plain">
           <div>
-            <p class="eyebrow eyebrow--dark">Course Check</p>
-            <h3 id="verification-title">Hadoop 集群环境验证</h3>
+            <p class="eyebrow eyebrow--dark">Status Check</p>
+            <h3 id="verification-title">集群运行状态检查</h3>
           </div>
-          <span>HDFS / YARN 一主二从部署检查</span>
+          <span>HDFS 与 YARN 独立检查</span>
         </div>
 
         <div class="verification-grid">
-          <article class="verification-card verification-card--success">
+          <article class="verification-card" :class="hdfsNameNodeStatusClass">
             <span class="verification-label">HDFS NameNode</span>
-            <strong>已连接</strong>
-            <p>{{ clusterStore.status.defaultFs }}</p>
+            <strong>{{ hdfsNameNodeText }}</strong>
+            <p>{{ hdfsNameNodeDescription }}</p>
           </article>
           <article class="verification-card" :class="hdfsNodeStatusClass">
             <span class="verification-label">HDFS DataNode</span>
             <strong>{{ dataNodeCheckText }}</strong>
-            <p>当前存活 {{ clusterStore.status.liveDataNodeCount }} 个，异常 {{ clusterStore.status.deadDataNodeCount }} 个。</p>
+            <p>{{ dataNodeDescription }}</p>
           </article>
-          <article class="verification-card" :class="yarnStatusClass">
+          <article class="verification-card" :class="yarnResourceManagerStatusClass">
             <span class="verification-label">YARN ResourceManager</span>
             <strong>{{ yarnResourceManagerText }}</strong>
             <p>{{ yarnResourceManagerDescription }}</p>
           </article>
-          <article class="verification-card" :class="yarnStatusClass">
+          <article class="verification-card" :class="nodeManagerStatusClass">
             <span class="verification-label">YARN NodeManager</span>
             <strong>{{ nodeManagerCheckText }}</strong>
             <p>{{ nodeManagerDescription }}</p>
@@ -108,7 +127,7 @@
         </div>
       </section>
 
-      <div class="summary-grid">
+      <div v-if="clusterStore.status" class="summary-grid">
         <SummaryStatisticCard
           title="总容量"
           :value="formatBytes(clusterStore.status.storage.capacityBytes)"
@@ -135,75 +154,90 @@
           :status="clusterStore.status.deadDataNodeCount > 0 ? 'danger' : 'normal'"
         />
       </div>
-      <section class="chart-section" aria-label="HDFS 集群图表">
+      <section v-if="clusterStore.status" class="chart-section" aria-label="HDFS 集群图表">
         <article class="chart-card">
           <div class="chart-heading">
             <div>
-              <p class="eyebrow eyebrow--dark">Storage</p>
-              <h3>容量使用分布</h3>
+              <p class="eyebrow eyebrow--dark">HDFS Storage</p>
+              <h3>HDFS 存储使用情况</h3>
+              <p class="chart-description">用于判断 HDFS 是否接近存储上限。</p>
             </div>
             <span>{{ formatPercent(clusterStore.status.storage.usedPercent) }}</span>
           </div>
-          <EChartPanel :option="storageChartOption" label="HDFS 容量使用饼图" />
+          <EChartPanel :option="storageChartOption" label="HDFS 存储使用情况图" />
         </article>
 
         <article class="chart-card">
           <div class="chart-heading">
             <div>
-              <p class="eyebrow eyebrow--dark">DataNode</p>
-              <h3>节点使用率排行</h3>
+              <p class="eyebrow eyebrow--dark">DataNode Storage</p>
+              <h3>DataNode 存储使用率</h3>
+              <p class="chart-description">用于发现是否有节点存储占用明显偏高。</p>
             </div>
-            <span>{{ sortedDataNodes.length }} nodes</span>
+            <span>{{ sortedDataNodes.length }} 个节点</span>
           </div>
-          <EChartPanel :option="dataNodeUsageChartOption" label="DataNode 使用率柱状图" />
+          <EChartPanel :option="dataNodeUsageChartOption" label="DataNode 存储使用率图" />
         </article>
       </section>
-      <section v-if="clusterStore.yarnStatus" class="nodes-section" aria-labelledby="yarn-nodes-title">
+      <section
+        v-if="clusterStore.yarnStatus"
+        class="nodes-section"
+        aria-labelledby="yarn-nodes-title"
+      >
         <div class="section-heading">
           <div>
             <p class="eyebrow eyebrow--dark">NodeManagers</p>
-            <h3 id="yarn-nodes-title">YARN 节点列表</h3>
+            <h3 id="yarn-nodes-title">YARN 计算节点</h3>
           </div>
-          <span>共 {{ clusterStore.yarnStatus.nodes.length }} 个节点</span>
+          <span>展示 NodeManager 的运行状态和资源占用</span>
         </div>
 
         <div class="yarn-node-grid">
-          <article v-for="node in clusterStore.yarnStatus.nodes" :key="node.id" class="yarn-node-card">
+          <article
+            v-for="node in clusterStore.yarnStatus.nodes"
+            :key="node.id"
+            class="yarn-node-card"
+          >
             <div class="yarn-node-header">
               <div>
-                <h4>{{ node.hostName || node.id }}</h4>
+                <h4>{{ formatNodeDisplayName(node.hostName || node.id) }}</h4>
                 <p>{{ node.id }}</p>
               </div>
-              <span class="status-badge" :class="node.state === 'RUNNING' ? 'status-badge--live' : 'status-badge--dead'">
+              <span
+                class="status-badge"
+                :class="node.state === 'RUNNING' ? 'status-badge--live' : 'status-badge--dead'"
+              >
                 {{ node.state }}
               </span>
             </div>
             <dl class="yarn-node-metrics">
-              <div><dt>角色</dt><dd>NodeManager</dd></div>
-              <div><dt>机架</dt><dd>{{ node.rack || '-' }}</dd></div>
-              <div><dt>已用内存</dt><dd>{{ node.usedMemoryMb }} MB</dd></div>
-              <div><dt>可用内存</dt><dd>{{ node.availableMemoryMb }} MB</dd></div>
-              <div><dt>容器数</dt><dd>{{ node.containerCount }}</dd></div>
-              <div><dt>Web UI</dt><dd>{{ node.httpAddress || '-' }}</dd></div>
+              <div>
+                <dt>已用内存</dt>
+                <dd>{{ node.usedMemoryMb }} MB</dd>
+              </div>
+              <div>
+                <dt>可用内存</dt>
+                <dd>{{ node.availableMemoryMb }} MB</dd>
+              </div>
+              <div>
+                <dt>运行任务数</dt>
+                <dd>{{ node.containerCount }}</dd>
+              </div>
             </dl>
           </article>
         </div>
       </section>
-      <section class="nodes-section" aria-labelledby="nodes-title">
+      <section v-if="clusterStore.status" class="nodes-section" aria-labelledby="nodes-title">
         <div class="section-heading">
           <div>
             <p class="eyebrow eyebrow--dark">DataNodes</p>
-            <h3 id="nodes-title">节点列表</h3>
+            <h3 id="nodes-title">HDFS 存储节点</h3>
           </div>
-          <span>共 {{ sortedDataNodes.length }} 个节点</span>
+          <span>展示 DataNode 的在线状态和存储占用</span>
         </div>
 
         <div v-if="sortedDataNodes.length > 0" class="node-grid">
-          <DataNodeStatusCard
-            v-for="node in sortedDataNodes"
-            :key="node.name"
-            :node="node"
-          />
+          <DataNodeStatusCard v-for="node in sortedDataNodes" :key="node.name" :node="node" />
         </div>
         <div v-else class="state-panel">当前没有可展示的 DataNode 信息。</div>
       </section>
@@ -231,28 +265,56 @@ const sortedDataNodes = computed(() =>
   ),
 )
 
-const expectedDataNodeCount = 2
+const hdfsNameNodeText = computed(() => (clusterStore.status ? '已连接' : '查询失败'))
 
-const dataNodeCheckText = computed(() => {
-  const liveCount = clusterStore.status?.liveDataNodeCount ?? 0
-  const deadCount = clusterStore.status?.deadDataNodeCount ?? 0
-
-  if (liveCount >= expectedDataNodeCount && deadCount === 0) {
-    return `一主二从 HDFS 正常：${liveCount}/${expectedDataNodeCount}`
+const hdfsNameNodeDescription = computed(() => {
+  if (clusterStore.status) {
+    return 'HDFS 文件系统可访问'
   }
 
-  if (liveCount > 0) {
-    return `部分 DataNode 可用：${liveCount}/${expectedDataNodeCount}`
+  return clusterStore.error ?? '未获取到 NameNode 状态。'
+})
+
+const hdfsNameNodeStatusClass = computed(() =>
+  clusterStore.status ? 'verification-card--success' : 'verification-card--danger',
+)
+
+const dataNodeCheckText = computed(() => {
+  const status = clusterStore.status
+
+  if (!status) {
+    return '未获取到 DataNode 状态'
+  }
+
+  if (status.liveDataNodeCount > 0 && status.deadDataNodeCount === 0) {
+    return '正常'
+  }
+
+  if (status.liveDataNodeCount > 0) {
+    return '部分可用'
   }
 
   return '未检测到存活 DataNode'
 })
 
-const hdfsNodeStatusClass = computed(() => {
-  const liveCount = clusterStore.status?.liveDataNodeCount ?? 0
-  const deadCount = clusterStore.status?.deadDataNodeCount ?? 0
+const dataNodeDescription = computed(() => {
+  const status = clusterStore.status
 
-  if (liveCount >= expectedDataNodeCount && deadCount === 0) {
+  if (!status) {
+    return clusterStore.error ?? '请确认 NameNode 是否可访问。'
+  }
+
+  return `当前存活 ${status.liveDataNodeCount} 个，异常 ${status.deadDataNodeCount} 个。`
+})
+
+const hdfsNodeStatusClass = computed(() => {
+  const status = clusterStore.status
+
+  if (!status) {
+    return 'verification-card--danger'
+  }
+
+  if (status.liveDataNodeCount > 0 && status.deadDataNodeCount === 0) {
     return 'verification-card--success'
   }
 
@@ -269,25 +331,29 @@ const yarnResourceManagerText = computed(() => {
 
 const yarnResourceManagerDescription = computed(() => {
   if (clusterStore.yarnStatus) {
-    return clusterStore.yarnStatus.resourceManagerUrl
+    return 'YARN 资源管理服务可访问'
   }
 
   return clusterStore.yarnError ?? '未获取到 ResourceManager 状态。'
 })
 
+const yarnResourceManagerStatusClass = computed(() =>
+  clusterStore.yarnStatus ? 'verification-card--success' : 'verification-card--danger',
+)
+
 const nodeManagerCheckText = computed(() => {
   const yarnStatus = clusterStore.yarnStatus
 
   if (!yarnStatus) {
-    return '未获取到 NodeManager'
+    return '未获取到 NodeManager 状态'
   }
 
-  if (yarnStatus.runningNodeManagerCount >= expectedDataNodeCount && yarnStatus.unhealthyNodeManagerCount === 0) {
-    return `一主二从 YARN 正常：${yarnStatus.runningNodeManagerCount}/${expectedDataNodeCount}`
+  if (yarnStatus.runningNodeManagerCount > 0 && yarnStatus.unhealthyNodeManagerCount === 0) {
+    return '正常'
   }
 
   if (yarnStatus.runningNodeManagerCount > 0) {
-    return `部分 NodeManager 可用：${yarnStatus.runningNodeManagerCount}/${expectedDataNodeCount}`
+    return '部分可用'
   }
 
   return '未检测到运行中的 NodeManager'
@@ -303,20 +369,23 @@ const nodeManagerDescription = computed(() => {
   return `当前 RUNNING ${yarnStatus.runningNodeManagerCount} 个，异常 ${yarnStatus.unhealthyNodeManagerCount} 个。`
 })
 
-const yarnStatusClass = computed(() => {
+const nodeManagerStatusClass = computed(() => {
   const yarnStatus = clusterStore.yarnStatus
 
   if (!yarnStatus) {
     return 'verification-card--danger'
   }
 
-  if (yarnStatus.runningNodeManagerCount >= expectedDataNodeCount && yarnStatus.unhealthyNodeManagerCount === 0) {
+  if (yarnStatus.runningNodeManagerCount > 0 && yarnStatus.unhealthyNodeManagerCount === 0) {
     return 'verification-card--success'
   }
 
   return 'verification-card--warning'
 })
 
+function formatNodeDisplayName(value: string): string {
+  return value.split(':')[0] || value
+}
 
 const storageChartOption = computed<EChartsOption>(() => {
   const storage = clusterStore.status?.storage
@@ -337,8 +406,8 @@ const storageChartOption = computed<EChartsOption>(() => {
       {
         name: 'HDFS 容量',
         type: 'pie',
-        radius: ['48%', '72%'],
-        center: ['50%', '44%'],
+        radius: ['42%', '64%'],
+        center: ['50%', '52%'],
         avoidLabelOverlap: true,
         label: {
           formatter: '{b}\n{d}%',
@@ -385,7 +454,13 @@ const dataNodeUsageChartOption = computed<EChartsOption>(() => {
         barMaxWidth: 38,
         data: usage,
         itemStyle: { borderRadius: [8, 8, 0, 0] },
-        label: { show: true, position: 'top', formatter: '{c}%', color: '#0f172a', fontWeight: 800 },
+        label: {
+          show: true,
+          position: 'top',
+          formatter: '{c}%',
+          color: '#0f172a',
+          fontWeight: 800,
+        },
       },
     ],
   }
@@ -505,6 +580,39 @@ button:disabled {
   background: #eff6ff;
   font-size: 14px;
   font-weight: 800;
+}
+
+.status-alerts {
+  display: grid;
+  gap: 12px;
+}
+
+.status-alert {
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  padding: 14px 16px;
+  color: #7c2d12;
+  background: #fff7ed;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
+}
+
+.status-alert--danger {
+  border-color: #fca5a5;
+  color: #991b1b;
+  background: #fff7f7;
+}
+
+.status-alert strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+
+.status-alert p {
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.6;
 }
 
 .skeleton-layout {
@@ -733,7 +841,6 @@ button:disabled {
   line-height: 1.55;
 }
 
-
 .chart-section {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
@@ -744,9 +851,7 @@ button:disabled {
   border: 1px solid #d5deeb;
   border-radius: 10px;
   padding: 18px;
-  background:
-    linear-gradient(135deg, rgb(219 234 254 / 54%), transparent 42%),
-    #ffffff;
+  background: linear-gradient(135deg, rgb(219 234 254 / 54%), transparent 42%), #ffffff;
   box-shadow: 0 12px 32px rgb(15 23 42 / 6%);
 }
 
@@ -762,6 +867,14 @@ button:disabled {
   color: #0f172a;
   font-size: 20px;
   line-height: 1.2;
+}
+
+.chart-description {
+  margin-top: 6px;
+  color: #51657d;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
 }
 
 .chart-heading span {

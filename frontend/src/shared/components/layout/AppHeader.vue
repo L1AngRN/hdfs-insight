@@ -234,4 +234,3 @@ const activeGroupLabel = computed(() => {
   }
 }
 </style>
-

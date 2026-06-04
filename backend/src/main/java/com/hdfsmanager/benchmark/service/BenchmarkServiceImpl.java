@@ -87,10 +87,6 @@ public class BenchmarkServiceImpl implements BenchmarkService {
             return new BenchmarkResponse.DistributedResult(null, null, 0L, "DISABLED",
                     "Spark service is disabled");
         }
-        if (outputPath == null || outputPath.trim().isEmpty()) {
-            return new BenchmarkResponse.DistributedResult(null, null, 0L, "FAILED",
-                    "Spark output path must not be empty");
-        }
         SparkJobRequest sparkRequest = new SparkJobRequest();
         sparkRequest.setInputPath(inputPath);
         sparkRequest.setOutputPath(outputPath);

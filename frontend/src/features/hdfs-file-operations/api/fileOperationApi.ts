@@ -51,7 +51,10 @@ export async function downloadHdfsFile(path: string): Promise<Blob> {
   return response.data
 }
 
-export async function deleteHdfsPath(path: string, recursive: boolean): Promise<FileOperationResult> {
+export async function deleteHdfsPath(
+  path: string,
+  recursive: boolean,
+): Promise<FileOperationResult> {
   const response = await request.delete<ApiResponse<FileOperationResult>>('/files/delete', {
     params: { path, recursive },
     timeout: FILE_OPERATION_TIMEOUT_MS,
@@ -73,14 +76,21 @@ export async function moveHdfsPath(payload: MoveFileRequest): Promise<FileOperat
   return unwrapOperationResult(response.data)
 }
 
-export async function overwriteHdfsFile(file: File, targetPath: string): Promise<FileOperationResult> {
+export async function overwriteHdfsFile(
+  file: File,
+  targetPath: string,
+): Promise<FileOperationResult> {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('targetPath', targetPath)
 
-  const response = await request.post<ApiResponse<FileOperationResult>>('/files/overwrite', formData, {
-    timeout: LARGE_FILE_OPERATION_TIMEOUT_MS,
-  })
+  const response = await request.post<ApiResponse<FileOperationResult>>(
+    '/files/overwrite',
+    formData,
+    {
+      timeout: LARGE_FILE_OPERATION_TIMEOUT_MS,
+    },
+  )
   return unwrapOperationResult(response.data)
 }
 

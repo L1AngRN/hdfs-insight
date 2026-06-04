@@ -2,18 +2,25 @@
   <section class="query-page">
     <div class="query-hero">
       <div>
-        <span class="eyebrow">E 组 · HBase History</span>
+        <span class="eyebrow">HBase History</span>
         <h1>分析历史趋势</h1>
-        <p>从 HBase 中按路径回溯历史快照（文件元数据 / 目录分析 / 日志级别），支持按时间倒序查看与趋势绘制。</p>
+        <p>
+          从 HBase 中按路径回溯历史快照（文件元数据 / 目录分析 /
+          日志级别），支持按时间倒序查看与趋势绘制。
+        </p>
       </div>
       <div class="principle-card">
         <strong>RowKey 设计</strong>
-        <span>pathHash(4B) + reverseTimestamp(19D)，相同路径按时间倒序排列，可快速取出最近 N 次快照。</span>
+        <span
+          >pathHash(4B) + reverseTimestamp(19D)，相同路径按时间倒序排列，可快速取出最近 N
+          次快照。</span
+        >
       </div>
     </div>
 
     <form class="toolbar-card history-toolbar" @submit.prevent="loadHistory">
-      <label>类别
+      <label
+        >类别
         <select v-model="form.category">
           <option value="log">日志级别分析</option>
           <option value="directory">目录分析</option>
@@ -26,7 +33,12 @@
     </form>
 
     <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
-    <p v-if="!errorMessage && entries.length === 0 && !loading && queried" class="notice notice--warn">未在 HBase 中找到该路径的历史快照，请先执行至少一次分析。</p>
+    <p
+      v-if="!errorMessage && entries.length === 0 && !loading && queried"
+      class="notice notice--warn"
+    >
+      未在 HBase 中找到该路径的历史快照，请先执行至少一次分析。
+    </p>
 
     <section v-if="entries.length" class="panel">
       <div class="panel-heading">
@@ -68,7 +80,10 @@ import { computed, ref } from 'vue'
 import type { EChartsOption } from 'echarts'
 import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
 import { getHistory } from '@/features/metadata-history/api/metadataHistoryApi'
-import type { HistoryCategory, MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
+import type {
+  HistoryCategory,
+  MetadataHistoryEntry,
+} from '@/features/metadata-history/types/metadataHistory'
 import { getErrorMessage } from '@/shared/api/request'
 
 const form = ref({
@@ -157,9 +172,24 @@ const chartOption = computed<EChartsOption>(() => {
       xAxis: { type: 'category', data: xAxisData },
       yAxis: { type: 'value' },
       series: [
-        { name: '文件数', type: 'line', smooth: true, data: sorted.map((entry) => Number(entry.fields.scannedFileCount ?? 0)) },
-        { name: '逻辑块', type: 'line', smooth: true, data: sorted.map((entry) => Number(entry.fields.totalBlockCount ?? 0)) },
-        { name: '物理副本块', type: 'line', smooth: true, data: sorted.map((entry) => Number(entry.fields.totalBlockInstanceCount ?? 0)) },
+        {
+          name: '文件数',
+          type: 'line',
+          smooth: true,
+          data: sorted.map((entry) => Number(entry.fields.scannedFileCount ?? 0)),
+        },
+        {
+          name: '逻辑块',
+          type: 'line',
+          smooth: true,
+          data: sorted.map((entry) => Number(entry.fields.totalBlockCount ?? 0)),
+        },
+        {
+          name: '物理副本块',
+          type: 'line',
+          smooth: true,
+          data: sorted.map((entry) => Number(entry.fields.totalBlockInstanceCount ?? 0)),
+        },
       ],
     }
   }
@@ -174,9 +204,27 @@ const chartOption = computed<EChartsOption>(() => {
       { type: 'value', name: 'Block' },
     ],
     series: [
-      { name: '大小(Bytes)', type: 'line', smooth: true, yAxisIndex: 0, data: sorted.map((entry) => Number(entry.fields.sizeBytes ?? 0)) },
-      { name: '逻辑块', type: 'line', smooth: true, yAxisIndex: 1, data: sorted.map((entry) => Number(entry.fields.blockCount ?? 0)) },
-      { name: '物理副本块', type: 'line', smooth: true, yAxisIndex: 1, data: sorted.map((entry) => Number(entry.fields.blockInstanceCount ?? 0)) },
+      {
+        name: '大小(Bytes)',
+        type: 'line',
+        smooth: true,
+        yAxisIndex: 0,
+        data: sorted.map((entry) => Number(entry.fields.sizeBytes ?? 0)),
+      },
+      {
+        name: '逻辑块',
+        type: 'line',
+        smooth: true,
+        yAxisIndex: 1,
+        data: sorted.map((entry) => Number(entry.fields.blockCount ?? 0)),
+      },
+      {
+        name: '物理副本块',
+        type: 'line',
+        smooth: true,
+        yAxisIndex: 1,
+        data: sorted.map((entry) => Number(entry.fields.blockInstanceCount ?? 0)),
+      },
     ],
   }
 })
@@ -224,7 +272,24 @@ function formatField(value: string | undefined) {
 
 <style scoped src="@/features/hdfs-file-query/views/file-query.css"></style>
 <style scoped>
-.history-toolbar { grid-template-columns: 200px minmax(0, 1fr) 120px auto; }
-select { min-height: 42px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 9px; padding: 0 12px; color: #0f172a; background: #f8fafc; font: inherit; font-weight: 800; }
-.path-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-toolbar {
+  grid-template-columns: 200px minmax(0, 1fr) 120px auto;
+}
+select {
+  min-height: 42px;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 0 12px;
+  color: #0f172a;
+  background: #f8fafc;
+  font: inherit;
+  font-weight: 800;
+}
+.path-cell {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

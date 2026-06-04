@@ -1,0 +1,109 @@
+package com.hdfsmanager.spark.service;
+
+import com.hdfsmanager.config.HBaseProperties;
+import com.hdfsmanager.config.SparkProperties;
+import com.hdfsmanager.spark.dto.SparkJobRequest;
+import com.hdfsmanager.spark.dto.SparkJobResponse;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+class SparkJobServiceImplTest {
+
+    @Test
+    void generatesDefaultOutputPathWhenRequestOmitsOutputPath() {
+        SparkProperties sparkProperties = new SparkProperties();
+        sparkProperties.setSparkHome("/opt/module/spark");
+        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
+        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
+        SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
+                new NoOpExecutorService());
+
+        SparkJobRequest request = new SparkJobRequest();
+        request.setInputPath("/course/logs/Zookeeper.log");
+        request.setOutputPath(" ");
+        request.setWriteToHBase(false);
+
+        try {
+            SparkJobResponse response = service.submitLogLevelJob(request);
+
+            assertThat(response.getInputPath()).isEqualTo("/course/logs/Zookeeper.log");
+            assertThat(response.getOutputPath()).startsWith("/course/spark-output/loglevel/Zookeeper-");
+            assertThat(response.getOutputPath()).matches("/course/spark-output/loglevel/Zookeeper-\\d{8}-\\d{6}");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void keepsExplicitOutputPathWhenRequestProvidesOne() {
+        SparkProperties sparkProperties = new SparkProperties();
+        sparkProperties.setSparkHome("/opt/module/spark");
+        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
+        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
+        SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
+                new NoOpExecutorService());
+
+        SparkJobRequest request = new SparkJobRequest();
+        request.setInputPath("/course/logs/Zookeeper.log");
+        request.setOutputPath("/custom/output/path");
+        request.setWriteToHBase(false);
+
+        try {
+            SparkJobResponse response = service.submitLogLevelJob(request);
+
+            assertThat(response.getOutputPath()).isEqualTo("/custom/output/path");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    private static final class NoOpExecutorService extends AbstractExecutorService {
+
+        private boolean shutdown;
+
+        @Override
+        public void shutdown() {
+            shutdown = true;
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            shutdown = true;
+            return Collections.emptyList();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return shutdown;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return shutdown;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return shutdown;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            // Intentionally skip external spark-submit execution in unit tests.
+        }
+    }
+}

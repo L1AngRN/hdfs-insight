@@ -2,16 +2,20 @@
   <section class="file-ops-page">
     <div class="hero-panel">
       <div>
-        <span class="eyebrow">B 组 · HDFS File Operations</span>
+        <span class="eyebrow">HDFS File Operations</span>
         <h1>HDFS 文件操作演示台</h1>
         <p>
-          通过 Hadoop 官方 Java FileSystem API 完成目录创建、上传、下载、删除、重命名、移动、覆盖和追加写入。
+          通过 Hadoop 官方 Java FileSystem API
+          完成目录创建、上传、下载、删除、重命名、移动、覆盖和追加写入。
         </p>
       </div>
       <div class="demo-card">
         <strong>推荐演示文件</strong>
         <code>C:\demo-data\server-audit.log</code>
-        <span>Upload it to /course/logs/zookeeper/ and continue with rename, move, and delete examples.</span>
+        <span
+          >Upload it to /course/logs/zookeeper/ and continue with rename, move, and delete
+          examples.</span
+        >
       </div>
     </div>
 
@@ -41,7 +45,9 @@
           <input v-model="uploadForm.overwrite" type="checkbox" />
           目标文件已存在时覆盖
         </label>
-        <button :disabled="isBusy('upload')" type="submit">{{ isBusy('upload') ? '上传中...' : '上传到 HDFS' }}</button>
+        <button :disabled="isBusy('upload')" type="submit">
+          {{ isBusy('upload') ? '上传中...' : '上传到 HDFS' }}
+        </button>
       </form>
 
       <form class="operation-card" @submit.prevent="handleMkdir">
@@ -84,7 +90,10 @@
         </div>
         <label>
           原路径
-          <input v-model="renameForm.sourcePath" placeholder="/course/logs/zookeeper/Zookeeper.log" />
+          <input
+            v-model="renameForm.sourcePath"
+            placeholder="/course/logs/zookeeper/Zookeeper.log"
+          />
         </label>
         <label>
           新名称
@@ -103,7 +112,10 @@
         </div>
         <label>
           原路径
-          <input v-model="moveForm.sourcePath" placeholder="/course/logs/zookeeper/zookeeper-2015.log" />
+          <input
+            v-model="moveForm.sourcePath"
+            placeholder="/course/logs/zookeeper/zookeeper-2015.log"
+          />
         </label>
         <label>
           目标路径
@@ -176,11 +188,26 @@
         <h2>最近一次操作结果</h2>
       </div>
       <dl v-if="lastResult" class="result-list">
-        <div><dt>操作</dt><dd>{{ lastResult.operation }}</dd></div>
-        <div><dt>源路径</dt><dd>{{ lastResult.sourcePath ?? '—' }}</dd></div>
-        <div><dt>目标路径</dt><dd>{{ lastResult.targetPath ?? '—' }}</dd></div>
-        <div><dt>说明</dt><dd>{{ lastResult.message }}</dd></div>
-        <div><dt>时间</dt><dd>{{ formatTime(lastResult.operatedAt) }}</dd></div>
+        <div>
+          <dt>操作</dt>
+          <dd>{{ lastResult.operation }}</dd>
+        </div>
+        <div>
+          <dt>源路径</dt>
+          <dd>{{ lastResult.sourcePath ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>目标路径</dt>
+          <dd>{{ lastResult.targetPath ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>说明</dt>
+          <dd>{{ lastResult.message }}</dd>
+        </div>
+        <div>
+          <dt>时间</dt>
+          <dd>{{ formatTime(lastResult.operatedAt) }}</dd>
+        </div>
       </dl>
       <p v-else class="empty-result">执行任一操作后，这里会展示成功结果或错误提示。</p>
     </aside>
@@ -202,7 +229,15 @@ import {
 } from '@/features/hdfs-file-operations/api/fileOperationApi'
 import type { FileOperationResult } from '@/features/hdfs-file-operations/types/fileOperation'
 
-type OperationKey = 'upload' | 'mkdir' | 'download' | 'delete' | 'rename' | 'move' | 'overwrite' | 'append'
+type OperationKey =
+  | 'upload'
+  | 'mkdir'
+  | 'download'
+  | 'delete'
+  | 'rename'
+  | 'move'
+  | 'overwrite'
+  | 'append'
 
 interface NoticeState {
   type: 'success' | 'error'
@@ -257,7 +292,9 @@ async function handleUpload(): Promise<void> {
     showError('请选择本地文件', '上传前需要先选择一个文件。')
     return
   }
-  await runOperation('upload', () => uploadHdfsFile(uploadFile.value as File, uploadForm.targetDirectory, uploadForm.overwrite))
+  await runOperation('upload', () =>
+    uploadHdfsFile(uploadFile.value as File, uploadForm.targetDirectory, uploadForm.overwrite),
+  )
 }
 
 async function handleMkdir(): Promise<void> {
@@ -294,14 +331,19 @@ async function handleOverwrite(): Promise<void> {
     showError('请选择覆盖文件', '覆盖写入需要先选择一个本地文件。')
     return
   }
-  await runOperation('overwrite', () => overwriteHdfsFile(overwriteFile.value as File, overwritePath.value))
+  await runOperation('overwrite', () =>
+    overwriteHdfsFile(overwriteFile.value as File, overwritePath.value),
+  )
 }
 
 async function handleAppend(): Promise<void> {
   await runOperation('append', () => appendHdfsFile({ ...appendForm }))
 }
 
-async function runOperation(operation: OperationKey, action: () => Promise<FileOperationResult>): Promise<void> {
+async function runOperation(
+  operation: OperationKey,
+  action: () => Promise<FileOperationResult>,
+): Promise<void> {
   busyOperation.value = operation
   notice.value = null
   try {
@@ -376,8 +418,7 @@ function formatTime(value: string): string {
   padding: 30px;
   background:
     linear-gradient(135deg, rgb(30 64 175 / 10%), transparent 38%),
-    radial-gradient(circle at top right, rgb(14 165 233 / 20%), transparent 36%),
-    #ffffff;
+    radial-gradient(circle at top right, rgb(14 165 233 / 20%), transparent 36%), #ffffff;
   box-shadow: 0 18px 50px rgb(15 23 42 / 8%);
 }
 

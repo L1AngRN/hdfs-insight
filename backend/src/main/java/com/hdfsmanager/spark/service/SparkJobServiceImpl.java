@@ -47,9 +47,15 @@ public class SparkJobServiceImpl implements SparkJobService {
 
     public SparkJobServiceImpl(SparkProperties sparkProperties,
                                ObjectProvider<HBaseProperties> hbasePropertiesProvider) {
+        this(sparkProperties, hbasePropertiesProvider, Executors.newFixedThreadPool(2));
+    }
+
+    SparkJobServiceImpl(SparkProperties sparkProperties,
+                        ObjectProvider<HBaseProperties> hbasePropertiesProvider,
+                        ExecutorService executorService) {
         this.sparkProperties = sparkProperties;
         this.hbasePropertiesProvider = hbasePropertiesProvider;
-        this.executorService = Executors.newFixedThreadPool(2);
+        this.executorService = executorService;
     }
 
     @Override
@@ -63,7 +69,9 @@ public class SparkJobServiceImpl implements SparkJobService {
             throw new HdfsOperationException("Spark job request must not be empty");
         }
         String inputPath = requireHdfsPath(request.getInputPath(), "Spark input path must not be empty");
-        String outputPath = requireHdfsPath(request.getOutputPath(), "Spark output path must not be empty");
+        String outputPath = request.getOutputPath() == null || request.getOutputPath().trim().isEmpty()
+                ? generateDefaultOutputPath(inputPath)
+                : requireHdfsPath(request.getOutputPath(), "Spark output path must not be empty");
         boolean writeToHBase = request.getWriteToHBase() == null
                 ? hbaseAvailable()
                 : request.getWriteToHBase() && hbaseAvailable();
@@ -266,6 +274,35 @@ public class SparkJobServiceImpl implements SparkJobService {
             last = matcher.group();
         }
         return last;
+    }
+
+    private String generateDefaultOutputPath(String inputPath) {
+        String baseDir = normalizeOutputBaseDir(sparkProperties.getDefaultOutputDir());
+        String fileName = inputPath;
+        int slash = fileName.lastIndexOf('/');
+        if (slash >= 0 && slash < fileName.length() - 1) {
+            fileName = fileName.substring(slash + 1);
+        }
+        int dot = fileName.lastIndexOf('.');
+        if (dot > 0) {
+            fileName = fileName.substring(0, dot);
+        }
+        String safeName = fileName.replaceAll("[^A-Za-z0-9._-]", "-");
+        if (safeName.isEmpty()) {
+            safeName = "log";
+        }
+        String suffix = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+                .withZone(java.time.ZoneOffset.UTC)
+                .format(Instant.now());
+        return baseDir + "/" + safeName + "-" + suffix;
+    }
+
+    private String normalizeOutputBaseDir(String value) {
+        String baseDir = requireHdfsPath(value, "Spark default output directory must not be empty");
+        while (baseDir.length() > 1 && baseDir.endsWith("/")) {
+            baseDir = baseDir.substring(0, baseDir.length() - 1);
+        }
+        return baseDir;
     }
 
     private CapturedOutput readStream(java.io.InputStream stream) throws IOException {

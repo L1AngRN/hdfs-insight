@@ -44,32 +44,13 @@
         <dd>{{ formatBytes(node.remainingBytes) }}</dd>
       </div>
     </dl>
-
-    <dl class="node-footnote">
-      <div>
-        <dt>角色</dt>
-        <dd>DataNode</dd>
-      </div>
-      <div>
-        <dt>网络位置</dt>
-        <dd>{{ node.networkLocation || '-' }}</dd>
-      </div>
-      <div>
-        <dt>连接数</dt>
-        <dd>{{ node.xceiverCount }}</dd>
-      </div>
-      <div>
-        <dt>最后更新</dt>
-        <dd>{{ formatDateTime(node.lastUpdate) }}</dd>
-      </div>
-    </dl>
   </article>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DataNodeInfo } from '@/features/cluster-status/types/cluster'
-import { formatBytes, formatDateTime, formatPercent } from '@/shared/utils/storageFormat'
+import { formatBytes, formatPercent } from '@/shared/utils/storageFormat'
 
 const props = defineProps<{
   node: DataNodeInfo
@@ -198,22 +179,6 @@ h3 {
   background: #f8fafc;
 }
 
-.node-footnote {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  margin: 14px 0 0;
-  border-top: 1px solid #e2e8f0;
-  padding-top: 12px;
-  color: #51657d;
-}
-
-.node-footnote div {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
 dt {
   color: #51657d;
   font-size: 12px;
@@ -224,13 +189,6 @@ dd {
   margin: 6px 0 0;
   overflow-wrap: anywhere;
   color: #0f172a;
-  font-weight: 800;
-}
-
-.node-footnote dd {
-  margin: 0;
-  color: #334155;
-  font-size: 13px;
   font-weight: 800;
 }
 

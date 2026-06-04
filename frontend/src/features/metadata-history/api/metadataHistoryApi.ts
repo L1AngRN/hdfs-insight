@@ -1,6 +1,9 @@
 import { request } from '@/shared/api/request'
 import type { ApiResponse } from '@/shared/types/api'
-import type { HistoryCategory, MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
+import type {
+  HistoryCategory,
+  MetadataHistoryEntry,
+} from '@/features/metadata-history/types/metadataHistory'
 
 const ENDPOINTS: Record<HistoryCategory, string> = {
   file: '/metadata/history/file',

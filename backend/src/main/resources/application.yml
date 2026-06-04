@@ -42,6 +42,7 @@ spark:
   deploy-mode: ${SPARK_DEPLOY_MODE:cluster}
   job-jar: ${SPARK_JOB_JAR:/home/hadoop/spark-jobs/hdfs-analysis-spark-1.0.0.jar}
   log-level-job-class: com.hdfsmanager.spark.LogLevelAnalysisJob
+  default-output-dir: ${SPARK_DEFAULT_OUTPUT_DIR:/course/spark-output/loglevel}
   num-executors: ${SPARK_NUM_EXECUTORS:2}
   executor-memory: ${SPARK_EXECUTOR_MEMORY:1g}
   executor-cores: ${SPARK_EXECUTOR_CORES:1}

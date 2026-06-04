@@ -29,6 +29,8 @@ public class SparkProperties {
     @NotBlank
     private String logLevelJobClass = "com.hdfsmanager.spark.LogLevelAnalysisJob";
 
+    private String defaultOutputDir = "/course/spark-output/loglevel";
+
     private int numExecutors = 2;
 
     private String executorMemory = "1g";
@@ -98,6 +100,14 @@ public class SparkProperties {
 
     public void setLogLevelJobClass(String logLevelJobClass) {
         this.logLevelJobClass = logLevelJobClass;
+    }
+
+    public String getDefaultOutputDir() {
+        return defaultOutputDir;
+    }
+
+    public void setDefaultOutputDir(String defaultOutputDir) {
+        this.defaultOutputDir = defaultOutputDir;
     }
 
     public int getNumExecutors() {
