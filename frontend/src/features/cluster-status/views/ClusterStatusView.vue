@@ -154,6 +154,35 @@
           :status="clusterStore.status.deadDataNodeCount > 0 ? 'danger' : 'normal'"
         />
       </div>
+
+      <section
+        v-if="clusterStore.status"
+        class="metadata-section"
+        aria-labelledby="namenode-metadata-title"
+      >
+        <div class="section-heading section-heading--plain">
+          <div>
+            <p class="eyebrow eyebrow--dark">NameNode Metadata</p>
+            <h3 id="namenode-metadata-title">NameNode 元数据概览</h3>
+          </div>
+          <span>文件、目录、Block 与默认副本配置</span>
+        </div>
+        <p v-if="!clusterStore.status.nameNodeMetadata" class="metadata-empty">
+          暂未获取到 NameNode 元数据，请确认后端已重启并重新刷新状态。
+        </p>
+        <div v-else class="metadata-grid">
+          <SummaryStatisticCard title="文件数" :value="clusterStore.status.nameNodeMetadata.fileCount" />
+          <SummaryStatisticCard title="目录数" :value="clusterStore.status.nameNodeMetadata.directoryCount" />
+          <SummaryStatisticCard title="Block 数" :value="clusterStore.status.nameNodeMetadata.blockCount" />
+          <SummaryStatisticCard title="元数据对象" :value="clusterStore.status.nameNodeMetadata.metadataObjectCount" />
+          <SummaryStatisticCard title="默认副本因子" :value="clusterStore.status.nameNodeMetadata.defaultReplication" />
+          <SummaryStatisticCard
+            title="默认 Block 大小"
+            :value="formatBytes(clusterStore.status.nameNodeMetadata.defaultBlockSizeBytes)"
+          />
+        </div>
+      </section>
+
       <section v-if="clusterStore.status" class="chart-section" aria-label="HDFS 集群图表">
         <article class="chart-card">
           <div class="chart-heading">
@@ -767,6 +796,23 @@ button:disabled {
   gap: 14px;
 }
 
+.metadata-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border: 1px solid #d5deeb;
+  border-radius: 10px;
+  padding: 18px;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 5%);
+}
+
+.metadata-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+}
+
 .verification-panel {
   display: flex;
   flex-direction: column;
@@ -1039,7 +1085,8 @@ button:disabled {
 }
 
 @media (max-width: 1080px) {
-  .summary-grid {
+  .summary-grid,
+  .metadata-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
@@ -1076,7 +1123,8 @@ button:disabled {
     flex-direction: column;
   }
 
-  .summary-grid {
+  .summary-grid,
+  .metadata-grid {
     grid-template-columns: 1fr;
   }
 

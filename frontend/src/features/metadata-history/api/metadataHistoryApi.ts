@@ -6,7 +6,6 @@ import type {
 } from '@/features/metadata-history/types/metadataHistory'
 
 const ENDPOINTS: Record<HistoryCategory, string> = {
-  file: '/metadata/history/file',
   log: '/metadata/history/log',
 }
 

@@ -1,11 +1,16 @@
 package com.hdfsmanager.spark.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hdfsmanager.common.error.HdfsOperationException;
 import com.hdfsmanager.config.HBaseProperties;
 import com.hdfsmanager.config.SparkProperties;
+import com.hdfsmanager.infrastructure.hdfs.HdfsFileSystemProvider;
 import com.hdfsmanager.spark.dto.SparkJobRequest;
 import com.hdfsmanager.spark.dto.SparkJobResponse;
 import com.hdfsmanager.spark.dto.SparkJobStatus;
+import com.hdfsmanager.spark.dto.SparkLogLevelResultResponse;
+import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -39,25 +44,32 @@ public class SparkJobServiceImpl implements SparkJobService {
 
     private static final Logger LOG = LoggerFactory.getLogger(SparkJobServiceImpl.class);
     private static final int TAIL_LINES = 80;
+    private static final int DEFAULT_BUCKET_MINUTES = 1;
     private static final Pattern APP_ID_PATTERN = Pattern.compile("application_\\d+_\\d+");
 
     private final SparkProperties sparkProperties;
     private final ObjectProvider<HBaseProperties> hbasePropertiesProvider;
+    private final HdfsFileSystemProvider fileSystemProvider;
     private final ExecutorService executorService;
+    private final ObjectMapper objectMapper;
     private final Map<String, SparkJobRecord> jobs = new ConcurrentHashMap<>();
 
     @Autowired
     public SparkJobServiceImpl(SparkProperties sparkProperties,
-                               ObjectProvider<HBaseProperties> hbasePropertiesProvider) {
-        this(sparkProperties, hbasePropertiesProvider, Executors.newFixedThreadPool(2));
+                               ObjectProvider<HBaseProperties> hbasePropertiesProvider,
+                               HdfsFileSystemProvider fileSystemProvider) {
+        this(sparkProperties, hbasePropertiesProvider, fileSystemProvider, Executors.newFixedThreadPool(2));
     }
 
     SparkJobServiceImpl(SparkProperties sparkProperties,
                         ObjectProvider<HBaseProperties> hbasePropertiesProvider,
+                        HdfsFileSystemProvider fileSystemProvider,
                         ExecutorService executorService) {
         this.sparkProperties = sparkProperties;
         this.hbasePropertiesProvider = hbasePropertiesProvider;
+        this.fileSystemProvider = fileSystemProvider;
         this.executorService = executorService;
+        this.objectMapper = new ObjectMapper().findAndRegisterModules();
     }
 
     @Override
@@ -77,8 +89,11 @@ public class SparkJobServiceImpl implements SparkJobService {
         boolean writeToHBase = request.getWriteToHBase() == null
                 ? hbaseAvailable()
                 : request.getWriteToHBase() && hbaseAvailable();
+        int bucketMinutes = request.getBucketMinutes() == null || request.getBucketMinutes() <= 0
+                ? DEFAULT_BUCKET_MINUTES
+                : request.getBucketMinutes();
 
-        SparkJobRecord record = new SparkJobRecord(UUID.randomUUID().toString(), inputPath, outputPath);
+        SparkJobRecord record = new SparkJobRecord(UUID.randomUUID().toString(), inputPath, outputPath, bucketMinutes);
         jobs.put(record.jobId, record);
         executorService.submit(() -> runJob(record, writeToHBase));
         return record.toResponse();
@@ -86,14 +101,30 @@ public class SparkJobServiceImpl implements SparkJobService {
 
     @Override
     public SparkJobResponse getJob(String jobId) {
-        if (jobId == null || jobId.trim().isEmpty()) {
-            throw new HdfsOperationException("Spark jobId must not be empty");
+        return requireJobRecord(jobId).toResponse();
+    }
+
+    @Override
+    public SparkLogLevelResultResponse getLogLevelResult(String jobId) {
+        SparkJobRecord record = requireJobRecord(jobId);
+        if (record.status != SparkJobStatus.SUCCESS) {
+            throw new HdfsOperationException("Spark job result is only available after SUCCESS: " + jobId);
         }
-        SparkJobRecord record = jobs.get(jobId);
-        if (record == null) {
-            throw new HdfsOperationException("Spark job does not exist: " + jobId);
+        try (FileSystem fileSystem = fileSystemProvider.createFileSystem()) {
+            Path resultPath = new Path(record.outputPath);
+            if (!fileSystem.exists(resultPath)) {
+                throw new HdfsOperationException("Spark job result does not exist on HDFS: " + record.outputPath);
+            }
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    fileSystem.open(resultPath), StandardCharsets.UTF_8))) {
+                return objectMapper.readValue(reader, SparkLogLevelResultResponse.class);
+            }
+        } catch (IOException exception) {
+            throw new HdfsOperationException("Failed to read Spark job result: " + record.outputPath, exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new HdfsOperationException("Interrupted while reading Spark job result: " + record.outputPath, exception);
         }
-        return record.toResponse();
     }
 
     @Override
@@ -154,7 +185,7 @@ public class SparkJobServiceImpl implements SparkJobService {
         return sparkCommand;
     }
 
-    private List<String> buildSparkSubmitCommand(SparkJobRecord record, boolean writeToHBase) {
+    List<String> buildSparkSubmitCommand(SparkJobRecord record, boolean writeToHBase) {
         List<String> command = new ArrayList<>();
         command.add(resolveSparkSubmit());
         command.add("--master");
@@ -176,6 +207,7 @@ public class SparkJobServiceImpl implements SparkJobService {
         command.add(sparkProperties.getJobJar());
         command.add(record.inputPath);
         command.add(record.outputPath);
+        command.add("bucket.minutes=" + record.bucketMinutes);
         if (writeToHBase) {
             HBaseProperties hbaseProperties = hbasePropertiesProvider.getIfAvailable();
             if (hbaseProperties != null && hbaseProperties.isEnabled()) {
@@ -264,6 +296,17 @@ public class SparkJobServiceImpl implements SparkJobService {
     private boolean hbaseAvailable() {
         HBaseProperties hbaseProperties = hbasePropertiesProvider.getIfAvailable();
         return hbaseProperties != null && hbaseProperties.isEnabled();
+    }
+
+    private SparkJobRecord requireJobRecord(String jobId) {
+        if (jobId == null || jobId.trim().isEmpty()) {
+            throw new HdfsOperationException("Spark jobId must not be empty");
+        }
+        SparkJobRecord record = jobs.get(jobId);
+        if (record == null) {
+            throw new HdfsOperationException("Spark job does not exist: " + jobId);
+        }
+        return record;
     }
 
     private String extractApplicationId(String log) {
@@ -355,10 +398,11 @@ public class SparkJobServiceImpl implements SparkJobService {
         }
     }
 
-    private static final class SparkJobRecord {
+    static final class SparkJobRecord {
         private final String jobId;
         private final String inputPath;
         private final String outputPath;
+        private final int bucketMinutes;
         private final Instant submittedAt = Instant.now();
         private volatile Instant startedAt;
         private volatile Instant finishedAt;
@@ -369,10 +413,11 @@ public class SparkJobServiceImpl implements SparkJobService {
         private volatile String stderrTail;
         private volatile String errorMessage;
 
-        private SparkJobRecord(String jobId, String inputPath, String outputPath) {
+        SparkJobRecord(String jobId, String inputPath, String outputPath, int bucketMinutes) {
             this.jobId = jobId;
             this.inputPath = inputPath;
             this.outputPath = outputPath;
+            this.bucketMinutes = bucketMinutes;
         }
 
         private SparkJobResponse toResponse() {

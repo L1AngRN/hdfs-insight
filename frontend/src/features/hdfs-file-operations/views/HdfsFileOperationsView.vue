@@ -2,13 +2,9 @@
   <section class="file-ops-page" @click="closeContextMenu">
     <div class="hero-panel">
       <div>
-        <span class="eyebrow">HDFS File Operations</span>
-        <h1>HDFS 文件操作</h1>
-        <p>用文件管理器方式管理 HDFS 文件：点击上传文件，右键处理下载、重命名和删除。</p>
-      </div>
-      <div class="path-card">
-        <span>当前目录</span>
-        <strong>{{ currentPath }}</strong>
+        <span class="eyebrow">HDFS File Manager</span>
+        <h1>HDFS 文件管理</h1>
+        <p>统一浏览、分析和管理 HDFS 文件：支持目录跳转、上传、新建、下载、重命名和删除。</p>
       </div>
     </div>
 
@@ -50,6 +46,12 @@
           type="file"
           @change="handleFileInputChange"
         />
+        <input
+          ref="overwriteInputRef"
+          class="hidden-file-input"
+          type="file"
+          @change="handleOverwriteInputChange"
+        />
       </header>
 
       <div class="manager-statusbar">
@@ -69,7 +71,6 @@
           <span>正在加载目录内容，请稍候...</span>
         </div>
 
-
         <table class="file-table">
           <thead>
             <tr>
@@ -77,11 +78,12 @@
               <th>修改日期</th>
               <th>类型</th>
               <th>大小</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-if="files.length === 0 && !loading">
-              <td class="empty-row" colspan="4">当前目录为空，可以上传文件或新建文件夹</td>
+              <td class="empty-row" colspan="5">当前目录为空，可以上传文件或新建文件夹</td>
             </tr>
             <tr
               v-for="item in files"
@@ -98,6 +100,43 @@
               <td>{{ item.modificationTime ? formatDateTime(item.modificationTime) : '-' }}</td>
               <td>{{ displayType(item) }}</td>
               <td>{{ item.type === 'FILE' && item.sizeBytes !== null ? formatBytes(item.sizeBytes) : '-' }}</td>
+              <td class="actions-cell">
+                <RouterLink
+                  v-if="item.type === 'DIRECTORY'"
+                  class="mini-button"
+                  :to="`/files/analysis?path=${encodeURIComponent(item.path)}`"
+                >
+                  目录分析
+                </RouterLink>
+                <button
+                  v-if="item.type === 'FILE'"
+                  class="mini-button"
+                  @click="openBlockDistribution(item.path)"
+                >
+                  块分布
+                </button>
+                <button
+                  v-if="item.type === 'FILE'"
+                  class="mini-button"
+                  @click="triggerLogicalOverwrite(item)"
+                >
+                  逻辑修改
+                </button>
+                <RouterLink
+                  v-if="item.type === 'FILE' && isLogFile(item.path)"
+                  class="mini-button"
+                  :to="`/log-analysis?path=${encodeURIComponent(item.path)}`"
+                >
+                  日志分析
+                </RouterLink>
+                <RouterLink
+                  v-if="item.type === 'FILE' && isLogFile(item.path)"
+                  class="mini-button"
+                  :to="`/benchmark?path=${encodeURIComponent(item.path)}`"
+                >
+                  性能对比
+                </RouterLink>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -114,6 +153,8 @@
       <template v-if="contextMenu.item">
         <button v-if="contextMenu.item.type === 'DIRECTORY'" @click="openContextDirectory">打开</button>
         <button v-if="contextMenu.item.type === 'FILE'" @click="downloadContextFile">下载</button>
+        <button v-if="contextMenu.item.type === 'FILE'" @click="openContextBlockDistribution">块分布</button>
+        <button v-if="contextMenu.item.type === 'FILE'" @click="overwriteContextFile">逻辑修改</button>
         <button @click="renameContextItem">重命名</button>
         <button class="danger" @click="deleteContextItem">删除</button>
       </template>
@@ -123,24 +164,33 @@
         <button @click="refreshBrowser">刷新</button>
       </template>
     </div>
+
+    <HdfsBlockDistributionDialog
+      :open="blockDialogOpen"
+      :path="blockDialogPath"
+      @close="closeBlockDistribution"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import HdfsBlockDistributionDialog from '@/features/hdfs-file-query/components/HdfsBlockDistributionDialog.vue'
 import { listFiles } from '@/features/hdfs-file-query/api/fileQueryApi'
 import type { FileMetadata } from '@/features/hdfs-file-query/types/fileQuery'
 import {
   deleteHdfsPath,
   downloadHdfsFile,
   mkdirHdfsDirectory,
+  overwriteHdfsFile,
   renameHdfsPath,
   uploadHdfsFile,
 } from '@/features/hdfs-file-operations/api/fileOperationApi'
 import { getErrorMessage } from '@/shared/api/request'
 import { formatBytes, formatDateTime } from '@/shared/utils/storageFormat'
 
-type OperationKey = 'list' | 'upload' | 'mkdir' | 'download' | 'delete' | 'rename'
+type OperationKey = 'list' | 'upload' | 'mkdir' | 'download' | 'delete' | 'rename' | 'overwrite'
 
 interface NoticeState {
   type: 'success' | 'error'
@@ -161,6 +211,10 @@ const loading = ref(false)
 const busyOperation = ref<OperationKey | null>(null)
 const notice = ref<NoticeState | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const overwriteInputRef = ref<HTMLInputElement | null>(null)
+const pendingOverwriteItem = ref<FileMetadata | null>(null)
+const blockDialogOpen = ref(false)
+const blockDialogPath = ref('')
 const contextMenu = ref<ContextMenuState>({
   visible: false,
   x: 0,
@@ -240,18 +294,56 @@ function handleFileInputChange(event: Event): void {
   void uploadFiles(selectedFiles)
 }
 
-
 async function uploadFiles(selectedFiles: File[]): Promise<void> {
   const [firstFile] = selectedFiles
   if (!firstFile) return
-  await runOperation('upload', async () => {
+  let uploadedPath = ''
+  const succeeded = await runOperation('upload', async () => {
     for (const file of selectedFiles) {
-      await uploadHdfsFile(file, currentPath.value)
+      const result = await uploadHdfsFile(file, currentPath.value)
+      uploadedPath = result.targetPath ?? joinPath(currentPath.value, file.name)
     }
     return selectedFiles.length === 1
       ? `已上传 ${firstFile.name} 到 ${currentPath.value}`
       : `已上传 ${selectedFiles.length} 个文件到 ${currentPath.value}`
   })
+  if (succeeded && uploadedPath) {
+    openBlockDistribution(uploadedPath)
+  }
+}
+
+function triggerLogicalOverwrite(item: FileMetadata): void {
+  closeContextMenu()
+  if (item.type !== 'FILE') return
+  const confirmed = window.confirm(
+    `HDFS 不支持原地随机修改。将通过“删除原文件 + 重新上传”模拟修改：${item.path}。是否继续？`,
+  )
+  if (!confirmed) return
+  pendingOverwriteItem.value = item
+  overwriteInputRef.value?.click()
+}
+
+function handleOverwriteInputChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const [file] = Array.from(input.files ?? [])
+  input.value = ''
+  void overwriteFile(file)
+}
+
+async function overwriteFile(file: File | undefined): Promise<void> {
+  const item = pendingOverwriteItem.value
+  pendingOverwriteItem.value = null
+  if (!file || !item) return
+
+  let overwrittenPath = ''
+  const succeeded = await runOperation('overwrite', async () => {
+    const result = await overwriteHdfsFile(file, item.path)
+    overwrittenPath = result.targetPath ?? item.path
+    return `已逻辑修改 ${item.name}：删除原文件并重新上传，Block 副本将重新分布。`
+  })
+  if (succeeded && overwrittenPath) {
+    openBlockDistribution(overwrittenPath)
+  }
 }
 
 async function createDirectory(): Promise<void> {
@@ -281,7 +373,7 @@ function openBlankContextMenu(event: MouseEvent): void {
 
 function openContextMenu(event: MouseEvent, item: FileMetadata | null): void {
   const menuWidth = 168
-  const menuHeight = item ? 144 : 132
+  const menuHeight = item?.type === 'FILE' ? 214 : item ? 144 : 132
   contextMenu.value = {
     visible: true,
     x: Math.min(event.clientX, window.innerWidth - menuWidth - 8),
@@ -304,7 +396,13 @@ function openContextDirectory(): void {
 async function downloadContextFile(): Promise<void> {
   const item = contextMenu.value.item
   closeContextMenu()
-  if (!item || item.type !== 'FILE') return
+  if (!item) return
+
+  await downloadFile(item)
+}
+
+async function downloadFile(item: FileMetadata): Promise<void> {
+  if (item.type !== 'FILE') return
 
   await runOperation(
     'download',
@@ -315,6 +413,31 @@ async function downloadContextFile(): Promise<void> {
     },
     false,
   )
+}
+
+function openContextBlockDistribution(): void {
+  const item = contextMenu.value.item
+  closeContextMenu()
+  if (item?.type === 'FILE') {
+    openBlockDistribution(item.path)
+  }
+}
+
+function overwriteContextFile(): void {
+  const item = contextMenu.value.item
+  if (item?.type === 'FILE') {
+    triggerLogicalOverwrite(item)
+  }
+}
+
+function openBlockDistribution(path: string): void {
+  closeContextMenu()
+  blockDialogPath.value = path
+  blockDialogOpen.value = true
+}
+
+function closeBlockDistribution(): void {
+  blockDialogOpen.value = false
 }
 
 async function renameContextItem(): Promise<void> {
@@ -359,7 +482,7 @@ async function runOperation(
   operation: OperationKey,
   action: () => Promise<string>,
   refreshAfter = true,
-): Promise<void> {
+): Promise<boolean> {
   busyOperation.value = operation
   notice.value = null
   try {
@@ -368,8 +491,10 @@ async function runOperation(
     if (refreshAfter) {
       await loadBrowser(currentPath.value)
     }
+    return true
   } catch (error) {
     showError('操作失败', getErrorMessage(error))
+    return false
   } finally {
     busyOperation.value = null
   }
@@ -410,6 +535,10 @@ function joinPath(directory: string, name: string): string {
   return directory === '/' ? `/${name}` : `${directory}/${name}`
 }
 
+function isLogFile(path: string): boolean {
+  return /\.(log|txt)$/i.test(path)
+}
+
 function showError(title: string, message: string): void {
   notice.value = { type: 'error', title, message }
 }
@@ -426,7 +555,7 @@ onMounted(refreshBrowser)
 
 .hero-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.36fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   overflow: hidden;
   position: relative;
@@ -462,30 +591,6 @@ onMounted(refreshBrowser)
   color: #475569;
   font-size: 16px;
   line-height: 1.8;
-}
-
-.path-card {
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  justify-content: center;
-  border: 1px solid #bfdbfe;
-  border-radius: 14px;
-  padding: 18px;
-  background: rgb(255 255 255 / 78%);
-}
-
-.path-card span {
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 900;
-}
-
-.path-card strong {
-  overflow-wrap: anywhere;
-  color: #172554;
-  font-size: 18px;
 }
 
 .notice {
@@ -643,7 +748,7 @@ button:disabled {
 
 .file-table th {
   color: #334155;
-  background: #f1f5f9;
+  background: #ffffff;
   font-size: 12px;
   font-weight: 900;
 }
@@ -670,6 +775,33 @@ button:disabled {
 .file-name-button:hover,
 .file-name-button:focus-visible {
   color: #1d4ed8;
+}
+
+.actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mini-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  border: 1px solid #1d4ed8;
+  border-radius: 9px;
+  padding: 0 9px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 12px;
+  font-weight: 900;
+  text-decoration: none;
+}
+
+.mini-button:hover,
+.mini-button:focus-visible {
+  color: #ffffff;
+  background: #1d4ed8;
 }
 
 .file-icon {

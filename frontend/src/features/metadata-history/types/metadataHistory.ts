@@ -1,4 +1,4 @@
-export type HistoryCategory = 'file' | 'log'
+export type HistoryCategory = 'log'
 
 export interface MetadataHistoryEntry {
   rowKey: string

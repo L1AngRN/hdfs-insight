@@ -3,7 +3,7 @@
     <div class="panel-heading spark-submit-heading">
       <div>
         <h2>提交日志分析</h2>
-        <span>Spark on YARN 读取完整日志文件；输出目录由系统自动生成，结果默认保存到历史记录。</span>
+        <span>Spark on YARN 读取完整日志文件；按日志事件时间分桶统计各级别数量。</span>
       </div>
       <div class="step-actions">
         <button type="button" :disabled="submitting || !currentInputPath" @click="submitJob">
@@ -12,14 +12,6 @@
         </button>
         <button type="button" class="ghost-button" :disabled="loadingList" @click="refreshJobs">
           {{ loadingList ? '刷新中…' : '刷新作业' }}
-        </button>
-        <button
-          type="button"
-          class="ghost-button"
-          :disabled="loadingHistory || !currentInputPath"
-          @click="toggleHistory"
-        >
-          {{ historyVisible ? '收起历史记录' : '查看历史记录' }}
         </button>
       </div>
     </div>
@@ -145,63 +137,111 @@
     </details>
   </section>
 
-  <section v-if="historyVisible" class="panel">
+  <section v-if="selectedJob" class="panel">
     <div class="panel-heading">
-      <h2>分析历史记录</h2>
-      <span>{{ loadingHistory ? '读取中…' : `${logHistory.length} 条记录` }}</span>
+      <h2>日志分析结果</h2>
+      <span v-if="selectedJob.status === 'SUCCESS' && logLevelResult && isLegacyResult">
+        旧版结果 · 仅总量统计
+      </span>
+      <span v-else-if="selectedJob.status === 'SUCCESS' && logLevelResult">
+        总量统计 + {{ logLevelResult.bucketMinutes }} 分钟/桶趋势 · {{ logLevelResult.timestampZone ?? '默认时区' }}
+      </span>
+      <span v-else>当前选中作业结果</span>
     </div>
-    <p v-if="historyError" class="notice notice--error">{{ historyError }}</p>
-    <div v-else-if="loadingHistory" class="empty-state">
-      正在读取当前日志的历史分析记录。
+
+    <div class="analysis-explain">
+      <strong>这个 Spark 作业分析的是：</strong>
+      <span>整份日志各级别总数、日志行时间戳识别情况、按日志事件时间分桶后的级别变化趋势。</span>
     </div>
-    <div v-else-if="!logHistory.length" class="empty-state">
-      暂无历史记录。提交 Spark 作业后，作业成功并写入 HBase 时这里会显示记录。
+
+    <div v-if="resultError" class="notice notice--error result-error">
+      <span>{{ resultError }}</span>
+      <button type="button" class="mini-button" @click="retryLoadResult">重新读取结果</button>
     </div>
-    <div v-else class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>分析时间</th>
-            <th>来源</th>
-            <th>耗时</th>
-            <th>ERROR</th>
-            <th>WARN</th>
-            <th>INFO</th>
-            <th>DEBUG</th>
-            <th>OTHER</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="entry in logHistory" :key="entry.rowKey">
-            <td>{{ formatInstant(entry.capturedAt) }}</td>
-            <td>{{ entry.fields.source ?? '—' }}</td>
-            <td>{{ formatDuration(Number(entry.fields.durationMs ?? 0)) }}</td>
-            <td>{{ levelCount(entry, 'ERROR') }}</td>
-            <td>{{ levelCount(entry, 'WARN') }}</td>
-            <td>{{ levelCount(entry, 'INFO') }}</td>
-            <td>{{ levelCount(entry, 'DEBUG') }}</td>
-            <td>{{ levelCount(entry, 'OTHER') }}</td>
-          </tr>
-        </tbody>
-      </table>
+    <div v-else-if="selectedJob.status === 'FAILED'" class="empty-state">
+      作业执行失败，请查看作业详情中的错误信息。
+    </div>
+    <div v-else-if="selectedJob.status !== 'SUCCESS'" class="empty-state">
+      作业未完成，暂不读取结果。Spark 作业成功后会展示日志事件时间折线图。
+    </div>
+    <div v-else-if="loadingResult" class="empty-state">
+      正在读取 Spark 输出 JSON。
+    </div>
+    <div v-else-if="!logLevelResult" class="empty-state">
+      请选择成功完成的 Spark 作业查看结果。
+    </div>
+    <div v-else class="result-content">
+      <div v-if="logLevelResult.timeSeries.length" class="chart-card">
+        <EChartPanel :option="timeSeriesChartOption" label="日志级别按事件时间分桶趋势图" />
+      </div>
+      <div v-else-if="isLegacyResult" class="empty-state">
+        当前选中的作业是旧版 Spark 输出，只包含整份日志级别总量，没有 timeSeries 和 parseStats。请使用最新 spark-jobs jar 重新提交作业，才会生成时间分桶趋势。
+      </div>
+      <div v-else class="empty-state">
+        作业已完成，但未能从日志内容中识别时间戳，请确认日志行包含 yyyy-MM-dd HH:mm:ss 或 ISO-8601 时间。
+      </div>
+
+      <div class="summary-block">
+        <h3>整份日志级别总量</h3>
+        <div class="level-summary-grid">
+          <article v-for="level in LEVELS" :key="level" class="level-summary-card">
+            <span>{{ level }}</span>
+            <strong>{{ logLevelResult.levelCounts[level] ?? 0 }}</strong>
+          </article>
+        </div>
+      </div>
+
+      <div v-if="logLevelResult.parseStats" class="summary-block">
+        <h3>时间戳解析统计</h3>
+        <dl class="parse-stats-grid">
+          <div>
+            <dt>总行数</dt>
+            <dd>{{ logLevelResult.parseStats.totalLines }}</dd>
+          </div>
+          <div>
+            <dt>成功识别</dt>
+            <dd>{{ logLevelResult.parseStats.timestampMatchedLines }}</dd>
+          </div>
+          <div>
+            <dt>未识别</dt>
+            <dd>{{ logLevelResult.parseStats.timestampUnmatchedLines }}</dd>
+          </div>
+        </dl>
+        <p v-if="logLevelResult.parseStats.timestampUnmatchedLines" class="notice notice--warning">
+          部分日志未识别时间戳，已计入总量统计，但不会进入时间分桶趋势图。
+        </p>
+      </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { getHistory } from '@/features/metadata-history/api/metadataHistoryApi'
-import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
-import { getSparkJob, listSparkJobs, submitLogLevelJob } from '@/features/spark-jobs/api/sparkApi'
-import type { SparkJobResponse } from '@/features/spark-jobs/types/spark'
+import type { EChartsOption } from 'echarts'
+import {
+  getSparkJob,
+  getSparkLogLevelResult,
+  listSparkJobs,
+  submitLogLevelJob,
+} from '@/features/spark-jobs/api/sparkApi'
+import type { SparkJobResponse, SparkLogLevelResult } from '@/features/spark-jobs/types/spark'
 import { getErrorMessage } from '@/shared/api/request'
+import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
 
 const props = defineProps<{
   path: string
 }>()
 
 const REFRESH_INTERVAL_MS = 5000
-const HISTORY_LIMIT = 10
+const LEVELS = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE', 'OTHER'] as const
+const LEVEL_COLORS: Record<(typeof LEVELS)[number], string> = {
+  ERROR: '#dc2626',
+  WARN: '#f59e0b',
+  INFO: '#2563eb',
+  DEBUG: '#16a34a',
+  TRACE: '#7c3aed',
+  OTHER: '#64748b',
+}
 
 const currentInputPath = ref(normalizePath(props.path))
 const jobs = ref<SparkJobResponse[]>([])
@@ -209,10 +249,11 @@ const selectedJobId = ref<string | null>(null)
 const submitting = ref(false)
 const loadingList = ref(false)
 const errorMessage = ref('')
-const loadingHistory = ref(false)
-const historyError = ref('')
-const logHistory = ref<MetadataHistoryEntry[]>([])
-const historyVisible = ref(false)
+const loadingResult = ref(false)
+const resultError = ref('')
+const logLevelResult = ref<SparkLogLevelResult | null>(null)
+const loadedResultJobId = ref<string | null>(null)
+const attemptedResultJobId = ref<string | null>(null)
 
 const selectedJob = computed(
   () => jobs.value.find((item) => item.jobId === selectedJobId.value) ?? null,
@@ -220,6 +261,37 @@ const selectedJob = computed(
 const activeJobInProgress = computed(
   () => selectedJob.value?.status === 'PENDING' || selectedJob.value?.status === 'RUNNING',
 )
+const isLegacyResult = computed(
+  () => Boolean(logLevelResult.value) && !logLevelResult.value?.parseStats && !logLevelResult.value?.timeSeries.length,
+)
+
+const timeSeriesChartOption = computed<EChartsOption>(() => {
+  const points = logLevelResult.value?.timeSeries ?? []
+  return {
+    color: LEVELS.map((level) => LEVEL_COLORS[level]),
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0, data: [...LEVELS] },
+    grid: { top: 52, left: 48, right: 24, bottom: 64 },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: points.map((point) => formatInstant(point.bucketStart)),
+      axisLabel: { rotate: 25 },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: '#e2e8f0' } },
+    },
+    series: LEVELS.map((level) => ({
+      name: level,
+      type: 'line' as const,
+      smooth: true,
+      symbol: 'circle',
+      data: points.map((point) => point.levelCounts[level] ?? 0),
+    })),
+  }
+})
 
 let timer: number | null = null
 
@@ -230,17 +302,17 @@ async function submitJob() {
   }
   submitting.value = true
   errorMessage.value = ''
+  resultError.value = ''
   try {
     const job = await submitLogLevelJob({
       inputPath: currentInputPath.value,
       outputPath: '',
       writeToHBase: true,
+      bucketMinutes: 1,
     })
     selectedJobId.value = job.jobId
+    resetResult()
     await refreshJobs()
-    if (historyVisible.value) {
-      await refreshHistory()
-    }
   } catch (error) {
     errorMessage.value = getErrorMessage(error)
   } finally {
@@ -262,6 +334,7 @@ async function refreshJobs() {
         errorMessage.value = getErrorMessage(error)
       }
     }
+    void loadSelectedResult()
   } catch (error) {
     errorMessage.value = getErrorMessage(error)
   } finally {
@@ -269,34 +342,70 @@ async function refreshJobs() {
   }
 }
 
-async function refreshHistory() {
-  if (!currentInputPath.value) {
-    logHistory.value = []
-    historyError.value = ''
+async function loadSelectedResult(force = false) {
+  const job = selectedJob.value
+  if (!job || job.status !== 'SUCCESS') {
+    resetResult()
     return
   }
-  loadingHistory.value = true
-  historyError.value = ''
+  if (loadingResult.value) {
+    return
+  }
+  if (!force && loadedResultJobId.value === job.jobId && logLevelResult.value) {
+    return
+  }
+  if (!force && attemptedResultJobId.value === job.jobId) {
+    return
+  }
+  loadingResult.value = true
+  resultError.value = ''
+  attemptedResultJobId.value = job.jobId
   try {
-    logHistory.value = await getHistory('log', currentInputPath.value, HISTORY_LIMIT)
+    logLevelResult.value = normalizeLogLevelResult(await getSparkLogLevelResult(job.jobId))
+    loadedResultJobId.value = job.jobId
   } catch (error) {
-    logHistory.value = []
-    historyError.value = getErrorMessage(error)
+    logLevelResult.value = null
+    loadedResultJobId.value = null
+    resultError.value = `${getErrorMessage(error)}。请确认后端已重启、Spark 作业使用的是最新 jar，并且输出路径 ${job.outputPath} 上存在 Spark JSON 结果。`
   } finally {
-    loadingHistory.value = false
+    loadingResult.value = false
   }
 }
 
-async function toggleHistory() {
-  historyVisible.value = !historyVisible.value
-  if (historyVisible.value) {
-    await refreshHistory()
-  }
+function retryLoadResult() {
+  void loadSelectedResult(true)
 }
 
 function selectJob(jobId: string) {
   selectedJobId.value = jobId
+  resetResult()
   void refreshJobs()
+}
+
+function resetResult() {
+  logLevelResult.value = null
+  loadedResultJobId.value = null
+  attemptedResultJobId.value = null
+  resultError.value = ''
+  loadingResult.value = false
+}
+
+function normalizeLogLevelResult(result: SparkLogLevelResult): SparkLogLevelResult {
+  return {
+    ...result,
+    levelCounts: fillLevelCounts(result.levelCounts),
+    timeSeries: (result.timeSeries ?? []).map((point) => ({
+      ...point,
+      levelCounts: fillLevelCounts(point.levelCounts),
+    })),
+  }
+}
+
+function fillLevelCounts(counts: Record<string, number> | undefined) {
+  return LEVELS.reduce<Record<string, number>>((normalized, level) => {
+    normalized[level] = counts?.[level] ?? 0
+    return normalized
+  }, {})
 }
 
 function shortJobId(value: string) {
@@ -321,20 +430,6 @@ function formatInstant(value: string) {
   }
 }
 
-function levelCount(entry: MetadataHistoryEntry, level: string) {
-  return parseLevelCounts(entry.fields.levelCounts)[level] ?? 0
-}
-
-function parseLevelCounts(value: string | undefined) {
-  if (!value) return {}
-  try {
-    const parsed = JSON.parse(value) as Record<string, number>
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
 function normalizePath(value: string) {
   const trimmed = value.trim()
   if (!trimmed) return ''
@@ -347,9 +442,7 @@ watch(
   (value) => {
     currentInputPath.value = normalizePath(value)
     errorMessage.value = ''
-    historyError.value = ''
-    logHistory.value = []
-    historyVisible.value = false
+    resetResult()
   },
 )
 
@@ -479,6 +572,55 @@ onBeforeUnmount(() => {
   white-space: pre-wrap;
   font-size: 12px;
   line-height: 1.5;
+}
+.result-content,
+.summary-block {
+  display: grid;
+  gap: 14px;
+}
+.chart-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px;
+  background: #ffffff;
+}
+.summary-block h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 16px;
+}
+.level-summary-grid,
+.parse-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+.level-summary-card,
+.parse-stats-grid div {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  background: #f8fafc;
+}
+.level-summary-card span,
+.parse-stats-grid dt {
+  display: block;
+  margin-bottom: 6px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 900;
+}
+.level-summary-card strong,
+.parse-stats-grid dd {
+  margin: 0;
+  color: #0f172a;
+  font-size: 22px;
+  font-weight: 900;
+}
+.notice--warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
 }
 @media (max-width: 980px) {
   .spark-submit-heading {

@@ -25,13 +25,6 @@ public class MetadataHistoryController {
         this.metadataService = metadataService;
     }
 
-    @GetMapping("/file")
-    @Operation(summary = "Query file metadata history snapshots from HBase")
-    public ApiResponse<List<MetadataHistoryEntry>> fileHistory(@RequestParam String path,
-                                                               @RequestParam(defaultValue = "20") int limit) {
-        return ApiResponse.ok(metadataService.queryFileMetadataHistory(path, limit));
-    }
-
     @GetMapping("/log")
     @Operation(summary = "Query log level analysis history snapshots from HBase")
     public ApiResponse<List<MetadataHistoryEntry>> logHistory(@RequestParam String path,

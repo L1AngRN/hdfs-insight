@@ -40,6 +40,20 @@ export async function uploadHdfsFile(
   return unwrapOperationResult(response.data)
 }
 
+export async function overwriteHdfsFile(
+  file: File,
+  targetPath: string,
+): Promise<FileOperationResult> {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('targetPath', targetPath)
+
+  const response = await request.post<ApiResponse<FileOperationResult>>('/files/overwrite', formData, {
+    timeout: LARGE_FILE_OPERATION_TIMEOUT_MS,
+  })
+  return unwrapOperationResult(response.data)
+}
+
 export async function downloadHdfsFile(path: string): Promise<Blob> {
   const response = await request.get<Blob>('/files/download', {
     params: { path },

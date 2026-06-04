@@ -7,7 +7,6 @@ import com.hdfsmanager.config.HBaseProperties;
 import com.hdfsmanager.metadata.HBaseRowKeys;
 import com.hdfsmanager.metadata.HBaseSchema;
 import com.hdfsmanager.metadata.dto.BenchmarkSnapshot;
-import com.hdfsmanager.metadata.dto.FileMetadataSnapshot;
 import com.hdfsmanager.metadata.dto.LogLevelSnapshot;
 import com.hdfsmanager.metadata.dto.MetadataHistoryEntry;
 import org.apache.hadoop.hbase.Cell;
@@ -57,31 +56,6 @@ public class HBaseMetadataServiceImpl implements HBaseMetadataService {
     }
 
     @Override
-    public void saveFileMetadata(FileMetadataSnapshot snapshot) {
-        if (snapshot == null) {
-            return;
-        }
-        long timestamp = snapshot.getCapturedAt() != null
-                ? snapshot.getCapturedAt().toEpochMilli()
-                : System.currentTimeMillis();
-        Put put = new Put(HBaseRowKeys.buildRowKey(snapshot.getPath(), timestamp));
-        addColumn(put, HBaseSchema.CF_INFO, "path", snapshot.getPath());
-        addColumn(put, HBaseSchema.CF_INFO, "sizeBytes", String.valueOf(snapshot.getSizeBytes()));
-        addColumn(put, HBaseSchema.CF_INFO, "replication", String.valueOf(snapshot.getReplication()));
-        addColumn(put, HBaseSchema.CF_INFO, "blockSize", String.valueOf(snapshot.getBlockSize()));
-        addColumn(put, HBaseSchema.CF_INFO, "owner", snapshot.getOwner());
-        addColumn(put, HBaseSchema.CF_INFO, "group", snapshot.getGroup());
-        addColumn(put, HBaseSchema.CF_INFO, "permission", snapshot.getPermission());
-        addColumn(put, HBaseSchema.CF_INFO, "modificationTime",
-                snapshot.getModificationTime() != null ? snapshot.getModificationTime().toString() : "");
-        addColumn(put, HBaseSchema.CF_INFO, "capturedAt", Instant.ofEpochMilli(timestamp).toString());
-        addColumn(put, HBaseSchema.CF_BLOCK, "blockCount", String.valueOf(snapshot.getBlockCount()));
-        addColumn(put, HBaseSchema.CF_BLOCK, "blockInstanceCount", String.valueOf(snapshot.getBlockInstanceCount()));
-        addColumn(put, HBaseSchema.CF_BLOCK, "blockHosts", toJson(snapshot.getBlockHosts()));
-        executePut(HBaseSchema.fileMetadataTable(properties.getNamespace()), put);
-    }
-
-    @Override
     public void saveLogLevelStat(LogLevelSnapshot snapshot) {
         if (snapshot == null) {
             return;
@@ -128,11 +102,6 @@ public class HBaseMetadataServiceImpl implements HBaseMetadataService {
         addColumn(put, HBaseSchema.CF_STAT, "fileSizeBytes", String.valueOf(snapshot.getFileSizeBytes()));
         addColumn(put, HBaseSchema.CF_STAT, "analyzedBytes", String.valueOf(snapshot.getAnalyzedBytes()));
         executePut(HBaseSchema.benchmarkResultTable(properties.getNamespace()), put);
-    }
-
-    @Override
-    public List<MetadataHistoryEntry> queryFileMetadataHistory(String path, int limit) {
-        return queryHistory(HBaseSchema.fileMetadataTable(properties.getNamespace()), path, limit);
     }
 
     @Override

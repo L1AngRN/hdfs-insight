@@ -5,6 +5,7 @@ public class SparkJobRequest {
     private String inputPath;
     private String outputPath;
     private Boolean writeToHBase;
+    private Integer bucketMinutes;
 
     public String getInputPath() {
         return inputPath;
@@ -28,5 +29,13 @@ public class SparkJobRequest {
 
     public void setWriteToHBase(Boolean writeToHBase) {
         this.writeToHBase = writeToHBase;
+    }
+
+    public Integer getBucketMinutes() {
+        return bucketMinutes;
+    }
+
+    public void setBucketMinutes(Integer bucketMinutes) {
+        this.bucketMinutes = bucketMinutes;
     }
 }

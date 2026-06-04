@@ -26,7 +26,7 @@ export function normalizeLimit(value: unknown, fallback = DEFAULT_HISTORY_LIMIT)
 
 export function parseHistoryCategory(value: unknown): HistoryCategory {
   const raw = Array.isArray(value) ? value[0] : value
-  return raw === 'file' || raw === 'log' ? raw : 'log'
+  return raw === 'log' ? raw : 'log'
 }
 
 export function resolveHistoryPath(value: unknown, category: HistoryCategory) {
@@ -171,7 +171,7 @@ function formatJsonSummary(value: string) {
         if (item && typeof item === 'object') {
           const record = item as Record<string, unknown>
           const name = record.name ?? record.level ?? record.node ?? record.key
-          const count = record.count ?? record.blockInstanceCount ?? record.value
+          const count = record.count ?? record.value
           return name !== undefined && count !== undefined ? `${name}:${count}` : JSON.stringify(item)
         }
         return String(item)

@@ -1,7 +1,9 @@
 package com.hdfsmanager.spark.service;
 
+import com.hdfsmanager.common.error.HdfsOperationException;
 import com.hdfsmanager.config.HBaseProperties;
 import com.hdfsmanager.config.SparkProperties;
+import com.hdfsmanager.infrastructure.hdfs.HdfsFileSystemProvider;
 import com.hdfsmanager.spark.dto.SparkJobRequest;
 import com.hdfsmanager.spark.dto.SparkJobResponse;
 import org.junit.jupiter.api.Test;
@@ -14,6 +16,7 @@ import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 class SparkJobServiceImplTest {
@@ -27,6 +30,7 @@ class SparkJobServiceImplTest {
             sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
 
             context.registerBean(SparkProperties.class, () -> sparkProperties);
+            context.registerBean(HdfsFileSystemProvider.class, () -> mock(HdfsFileSystemProvider.class));
             context.registerBean(SparkJobServiceImpl.class);
             context.refresh();
 
@@ -47,7 +51,7 @@ class SparkJobServiceImplTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
         SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
-                new NoOpExecutorService());
+                mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
 
         SparkJobRequest request = new SparkJobRequest();
         request.setInputPath("/course/logs/Zookeeper.log");
@@ -75,7 +79,7 @@ class SparkJobServiceImplTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
         SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
-                new NoOpExecutorService());
+                mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
 
         SparkJobRequest request = new SparkJobRequest();
         request.setInputPath("/course/logs/Zookeeper.log");
@@ -86,6 +90,55 @@ class SparkJobServiceImplTest {
             SparkJobResponse response = service.submitLogLevelJob(request);
 
             assertThat(response.getOutputPath()).isEqualTo("/custom/output/path");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void passesDefaultBucketMinutesToSparkSubmitCommand() {
+        SparkProperties sparkProperties = new SparkProperties();
+        sparkProperties.setSparkHome("/opt/module/spark");
+        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
+        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
+        SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
+                mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
+        SparkJobServiceImpl.SparkJobRecord record = new SparkJobServiceImpl.SparkJobRecord(
+                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1);
+
+        try {
+            assertThat(service.buildSparkSubmitCommand(record, false)).contains("bucket.minutes=1");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void rejectsResultReadBeforeJobSucceeds() {
+        SparkProperties sparkProperties = new SparkProperties();
+        sparkProperties.setSparkHome("/opt/module/spark");
+        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
+        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
+        SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
+                mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
+
+        SparkJobRequest request = new SparkJobRequest();
+        request.setInputPath("/course/logs/Zookeeper.log");
+        request.setOutputPath("/course/spark-output/result.json");
+        request.setWriteToHBase(false);
+
+        try {
+            SparkJobResponse response = service.submitLogLevelJob(request);
+
+            assertThatThrownBy(() -> service.getLogLevelResult(response.getJobId()))
+                    .isInstanceOf(HdfsOperationException.class)
+                    .hasMessageContaining("only available after SUCCESS");
         } finally {
             service.shutdown();
         }

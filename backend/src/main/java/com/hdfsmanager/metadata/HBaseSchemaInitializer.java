@@ -37,8 +37,6 @@ public class HBaseSchemaInitializer implements ApplicationRunner {
     public void run(org.springframework.boot.ApplicationArguments args) {
         try (Admin admin = connection.getAdmin()) {
             ensureNamespace(admin, properties.getNamespace());
-            ensureTable(admin, HBaseSchema.fileMetadataTable(properties.getNamespace()),
-                    new byte[][]{HBaseSchema.CF_INFO, HBaseSchema.CF_BLOCK});
             ensureTable(admin, HBaseSchema.logLevelStatTable(properties.getNamespace()),
                     new byte[][]{HBaseSchema.CF_STAT});
             ensureTable(admin, HBaseSchema.benchmarkResultTable(properties.getNamespace()),

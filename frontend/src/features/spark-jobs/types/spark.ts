@@ -4,6 +4,7 @@ export interface SparkJobRequest {
   inputPath: string
   outputPath: string
   writeToHBase?: boolean
+  bucketMinutes?: number
 }
 
 export interface SparkJobResponse {
@@ -19,4 +20,27 @@ export interface SparkJobResponse {
   errorMessage?: string | null
   stdoutTail?: string | null
   stderrTail?: string | null
+}
+
+export interface SparkLogLevelBucketPoint {
+  bucketStart: string
+  levelCounts: Record<string, number>
+}
+
+export interface SparkLogLevelParseStats {
+  totalLines: number
+  timestampMatchedLines: number
+  timestampUnmatchedLines: number
+}
+
+export interface SparkLogLevelResult {
+  path: string
+  source: string
+  levelCounts: Record<string, number>
+  bucketMinutes: number
+  timestampZone?: string
+  timeSeries: SparkLogLevelBucketPoint[]
+  parseStats?: SparkLogLevelParseStats
+  durationMs: number
+  capturedAt: string
 }

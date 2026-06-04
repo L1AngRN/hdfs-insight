@@ -19,11 +19,21 @@ export interface DataNodeInfo {
   lastUpdate: string
 }
 
+export interface NameNodeMetadata {
+  fileCount: number
+  directoryCount: number
+  blockCount: number
+  metadataObjectCount: number
+  defaultReplication: number
+  defaultBlockSizeBytes: number
+}
+
 export interface HdfsClusterStatus {
   defaultFs: string
   user: string
   nameNodeUri: string
   storage: StorageSummary
+  nameNodeMetadata: NameNodeMetadata
   liveDataNodeCount: number
   deadDataNodeCount: number
   dataNodes: DataNodeInfo[]

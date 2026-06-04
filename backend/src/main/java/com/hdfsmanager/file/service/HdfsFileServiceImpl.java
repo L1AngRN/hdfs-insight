@@ -110,7 +110,19 @@ public class HdfsFileServiceImpl implements HdfsFileService {
         validateUploadFile(file);
         String path = requireHdfsPath(targetPath, "HDFS overwrite path must not be empty");
         rejectRootPath(path, "Refusing to overwrite HDFS root path");
-        return writeMultipartFile(file, path, true, "OVERWRITE", "Overwrote HDFS file");
+        try (FileSystem fileSystem = createFileSystem()) {
+            Path hdfsPath = new Path(path);
+            requireExistingFile(fileSystem, hdfsPath, path);
+            if (!fileSystem.delete(hdfsPath, false)) {
+                throw new HdfsOperationException("Failed to delete original HDFS file before overwrite: " + path);
+            }
+            try (FSDataOutputStream outputStream = fileSystem.create(hdfsPath, false)) {
+                IOUtils.copyBytes(file.getInputStream(), outputStream, COPY_BUFFER_SIZE, false);
+            }
+            return FileOperationResult.success("OVERWRITE", path, path, "Deleted original file and uploaded replacement to HDFS");
+        } catch (IOException exception) {
+            throw wrapIOException("Failed to overwrite HDFS file: " + path, exception);
+        }
     }
 
     @Override

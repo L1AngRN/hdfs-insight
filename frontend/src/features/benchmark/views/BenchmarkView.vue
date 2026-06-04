@@ -73,21 +73,28 @@
               <th>单机耗时</th>
               <th>Spark 耗时</th>
               <th>加速比</th>
-              <th>错误原因</th>
-              <th>输出目录</th>
               <th>记录时间</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="entry in history" :key="entry.rowKey">
+            <tr
+              v-for="entry in history"
+              :key="entry.rowKey"
+              :class="{ selected: selectedHistoryRowKey === entry.rowKey }"
+              @click="selectHistory(entry)"
+            >
               <td>{{ entry.fields.status ?? '—' }}</td>
               <td>{{ benchmarkStage(entry) }}</td>
               <td>{{ formatDuration(toNumber(entry.fields.singleDurationMs)) }}</td>
               <td>{{ formatDuration(toNumber(entry.fields.sparkDurationMs)) }}</td>
               <td>{{ formatSpeedup(entry.fields.speedup) }}</td>
-              <td class="path-cell">{{ benchmarkError(entry) }}</td>
-              <td class="path-cell">{{ entry.fields.outputPath || '—' }}</td>
               <td>{{ formatInstant(entry.capturedAt) }}</td>
+              <td>
+                <button class="mini-button" type="button" @click.stop="selectHistory(entry)">
+                  {{ selectedHistoryRowKey === entry.rowKey ? '已选中' : '查看' }}
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -190,6 +197,7 @@ const initialPath = (route.query.path as string | undefined) ?? ''
 const selectedLogPath = ref(isLogFile(initialPath) ? initialPath : '')
 const singleMachineMaxMb = ref(50)
 const result = ref<BenchmarkResponse | null>(null)
+const selectedHistoryRowKey = ref<string | null>(null)
 const history = ref<MetadataHistoryEntry[]>([])
 const loadingHistory = ref(false)
 const historyError = ref('')
@@ -234,6 +242,7 @@ const durationChartOption = computed<EChartsOption>(() => {
 
 function resetResult() {
   result.value = null
+  selectedHistoryRowKey.value = null
   errorMessage.value = ''
 }
 
@@ -243,6 +252,7 @@ async function runBenchmark() {
     return
   }
   running.value = true
+  selectedHistoryRowKey.value = null
   errorMessage.value = ''
   hint.value = '正在执行单机统计和 Spark 分布式统计，Spark 作业可能需要数分钟…'
   try {
@@ -276,6 +286,7 @@ async function loadHistory() {
   historyError.value = ''
   try {
     history.value = await getBenchmarkHistory(selectedLogPath.value, 20)
+    syncSelectedHistoryAfterLoad()
     syncHistoryPolling()
   } catch (error) {
     history.value = []
@@ -283,6 +294,87 @@ async function loadHistory() {
     stopHistoryPolling()
   } finally {
     loadingHistory.value = false
+  }
+}
+
+function selectHistory(entry: MetadataHistoryEntry) {
+  selectedHistoryRowKey.value = entry.rowKey
+  result.value = historyEntryToBenchmark(entry)
+  hint.value = ''
+  errorMessage.value = ''
+}
+
+function syncSelectedHistoryAfterLoad() {
+  if (!history.value.length) {
+    selectedHistoryRowKey.value = null
+    return
+  }
+  if (selectedHistoryRowKey.value) {
+    const selected = history.value.find((entry) => entry.rowKey === selectedHistoryRowKey.value)
+    if (selected) {
+      result.value = historyEntryToBenchmark(selected)
+      return
+    }
+  }
+  const currentBenchmarkId = result.value?.benchmarkId
+  const currentEntry = currentBenchmarkId
+    ? history.value.find((entry) => entry.fields.benchmarkId === currentBenchmarkId)
+    : null
+  if (currentEntry) {
+    selectHistory(currentEntry)
+    return
+  }
+  const [latestEntry] = history.value
+  if (!result.value && latestEntry) {
+    selectHistory(latestEntry)
+  }
+}
+
+function historyEntryToBenchmark(entry: MetadataHistoryEntry): BenchmarkResponse {
+  const fields = entry.fields
+  const sparkDurationMs = toNumber(fields.sparkDurationMs)
+  const hasDistributed = Boolean(
+    fields.sparkJobId || fields.sparkYarnAppId || fields.outputPath || fields.sparkStatus || sparkDurationMs,
+  )
+
+  return {
+    benchmarkId: fields.benchmarkId || entry.rowKey,
+    status: fields.status || fields.sparkStatus || null,
+    inputPath: fields.inputPath || entry.path,
+    fileSizeBytes: toNumber(fields.fileSizeBytes),
+    analyzedBytes: toNumber(fields.analyzedBytes),
+    singleMachine: {
+      durationMs: toNumber(fields.singleDurationMs),
+      lineCount: toNumber(fields.singleLineCount),
+      levelCounts: parseLevelCounts(fields.singleLevelCounts),
+      errorMessage: fields.singleErrorMessage || null,
+    },
+    distributed: hasDistributed
+      ? {
+          jobId: fields.sparkJobId || null,
+          yarnAppId: fields.sparkYarnAppId || null,
+          outputPath: fields.outputPath || null,
+          durationMs: sparkDurationMs,
+          status: fields.sparkStatus || fields.status || '—',
+          errorMessage: fields.sparkErrorMessage || null,
+        }
+      : null,
+    speedup: toNullableNumber(fields.speedup),
+    capturedAt: fields.capturedAt || entry.capturedAt,
+  }
+}
+
+function parseLevelCounts(value: string | undefined) {
+  if (!value) return {}
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>
+    return Object.fromEntries(
+      Object.entries(parsed)
+        .map(([level, count]) => [level, Number(count)])
+        .filter(([, count]) => Number.isFinite(count)),
+    ) as Record<string, number>
+  } catch {
+    return {}
   }
 }
 
@@ -338,6 +430,12 @@ function toNumber(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
+function toNullableNumber(value: string | undefined) {
+  if (!value) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
 function formatSpeedup(value: string | undefined) {
   const parsed = toNumber(value)
   return parsed > 0 ? `${parsed.toFixed(2)}×` : '—'
@@ -357,10 +455,6 @@ function benchmarkStage(entry: MetadataHistoryEntry) {
     return '已提交'
   }
   return '—'
-}
-
-function benchmarkError(entry: MetadataHistoryEntry) {
-  return entry.fields.sparkErrorMessage || entry.fields.singleErrorMessage || '—'
 }
 
 function formatInstant(value: string) {
@@ -423,6 +517,18 @@ onBeforeUnmount(() => {
 
 .primary-action {
   min-width: 154px;
+}
+
+.table-wrap tbody tr {
+  cursor: pointer;
+}
+
+.table-wrap tbody tr:hover td {
+  background: #f8fafc;
+}
+
+.table-wrap tbody tr.selected td {
+  background: #eff6ff;
 }
 
 .advanced-settings {

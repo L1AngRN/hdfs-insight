@@ -24,27 +24,6 @@ export const HISTORY_CATEGORY_CONFIG: Record<HistoryCategory, HistoryCategoryCon
       { key: 'warnCount', label: 'WARN 数', kind: 'count', jsonField: 'levelCounts', jsonKey: 'WARN' },
     ],
   },
-  file: {
-    category: 'file',
-    label: '文件元数据',
-    description: '查看文件大小、副本数和 Block 数的历史变化。',
-    chartTitle: '文件大小 / Block 数趋势',
-    defaultPath: '/course/logs/Zookeeper.log',
-    startPath: '/course/logs',
-    pickerMode: 'file',
-    columns: [
-      { key: 'sizeBytes', label: '文件大小', kind: 'bytes' },
-      { key: 'replication', label: '副本数', kind: 'count' },
-      { key: 'blockCount', label: '逻辑 Block', kind: 'count' },
-      { key: 'blockInstanceCount', label: '物理副本 Block', kind: 'count' },
-    ],
-    comparisonMetrics: [
-      { key: 'sizeBytes', label: '文件大小', kind: 'bytes', field: 'sizeBytes' },
-      { key: 'replication', label: '副本数', kind: 'count', field: 'replication' },
-      { key: 'blockCount', label: '逻辑 Block', kind: 'count', field: 'blockCount' },
-      { key: 'blockInstanceCount', label: '物理副本 Block', kind: 'count', field: 'blockInstanceCount' },
-    ],
-  },
 }
 
 export const HISTORY_CATEGORIES = Object.keys(HISTORY_CATEGORY_CONFIG) as HistoryCategory[]

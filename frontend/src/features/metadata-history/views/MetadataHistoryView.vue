@@ -5,7 +5,7 @@
         <span class="eyebrow">HBase History</span>
         <h1>分析历史趋势</h1>
         <p>
-          从 HBase 中按路径回溯历史快照（文件元数据 / 日志级别），支持按时间倒序查看、趋势绘制和最近两次快照对比。
+          从 HBase 中按路径回溯日志级别分析快照，支持按时间倒序查看、趋势绘制和最近两次快照对比。
         </p>
       </div>
       <div class="principle-card">
@@ -27,14 +27,6 @@
       </div>
 
       <div class="history-query-grid">
-        <label
-          >分析类别
-          <select v-model="form.category" @change="handleCategoryChange">
-            <option v-for="category in HISTORY_CATEGORIES" :key="category" :value="category">
-              {{ HISTORY_CATEGORY_CONFIG[category].label }}
-            </option>
-          </select>
-        </label>
         <label>查询条数<input v-model.number="form.limit" type="number" min="1" max="200" /></label>
         <button class="mini-button history-query-button" type="submit" :disabled="loading || !form.path">
           {{ loading ? '查询中…' : '查询历史' }}
@@ -43,7 +35,6 @@
 
 
       <HdfsPathPicker
-        :key="form.category"
         :model-value="form.path"
         :mode="categoryConfig.pickerMode"
         :title="`${categoryConfig.label}路径选择`"
@@ -128,11 +119,8 @@ import type { EChartsOption } from 'echarts'
 import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
 import HdfsPathPicker from '@/shared/components/hdfs/HdfsPathPicker.vue'
 import { getHistory } from '@/features/metadata-history/api/metadataHistoryApi'
-import type { HistoryCategory, MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
-import {
-  HISTORY_CATEGORIES,
-  HISTORY_CATEGORY_CONFIG,
-} from '@/features/metadata-history/utils/metadataHistoryConfig'
+import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
+import { HISTORY_CATEGORY_CONFIG } from '@/features/metadata-history/utils/metadataHistoryConfig'
 import {
   DEFAULT_HISTORY_LIMIT,
   buildComparisonResults,
@@ -140,7 +128,6 @@ import {
   formatHistoryValue,
   normalizeLimit,
   normalizePath,
-  parseHistoryCategory,
   parseJsonMap,
 } from '@/features/metadata-history/utils/metadataHistoryFormat'
 import { buildMetadataHistoryRoute } from '@/features/metadata-history/utils/metadataHistoryRoute'
@@ -149,7 +136,6 @@ import { getErrorMessage } from '@/shared/api/request'
 const route = useRoute()
 const router = useRouter()
 const form = reactive({
-  category: 'log' as HistoryCategory,
   path: '',
   limit: DEFAULT_HISTORY_LIMIT,
 })
@@ -160,12 +146,11 @@ const errorMessage = ref('')
 const queried = ref(false)
 const activeRequestKey = ref('')
 
-const categoryConfig = computed(() => HISTORY_CATEGORY_CONFIG[form.category])
+const categoryConfig = computed(() => HISTORY_CATEGORY_CONFIG.log)
 const routeStateKey = computed(() => {
-  const category = parseHistoryCategory(route.query.category)
   const path = resolveQueryPath(route.query.path)
   const limit = normalizeLimit(route.query.limit)
-  return buildQueryKey(category, path, limit)
+  return buildQueryKey(path, limit)
 })
 const comparisonResults = computed(() => {
   if (!entries.value.length) return []
@@ -184,93 +169,55 @@ const chartOption = computed<EChartsOption>(() => {
   const sorted = chartEntries.value
   const xAxisData = sorted.map((entry) => formatHistoryDateTime(entry.capturedAt))
 
-  if (form.category === 'log') {
-    const levelKeys = collectLevelKeys(sorted)
-    const series = [
-      {
-        name: '耗时(ms)',
-        type: 'line' as const,
-        smooth: true,
-        yAxisIndex: 0,
-        data: sorted.map((entry) => Number(entry.fields.durationMs ?? 0)),
-      },
-      {
-        name: '文件大小(Bytes)',
-        type: 'line' as const,
-        smooth: true,
-        yAxisIndex: 1,
-        data: sorted.map((entry) => Number(entry.fields.fileSizeBytes ?? 0)),
-      },
-      {
-        name: '采样大小(Bytes)',
-        type: 'line' as const,
-        smooth: true,
-        yAxisIndex: 1,
-        data: sorted.map((entry) => Number(entry.fields.analyzedBytes ?? 0)),
-      },
-      ...levelKeys.map((level) => ({
-        name: level,
-        type: 'line' as const,
-        smooth: true,
-        yAxisIndex: 0,
-        data: sorted.map((entry) => parseLevelCount(entry, level)),
-      })),
-    ]
-    return {
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0 },
-      grid: { top: 48, left: 56, right: 58, bottom: 38 },
-      xAxis: { type: 'category', data: xAxisData },
-      yAxis: [
-        { type: 'value', name: 'Count / ms' },
-        { type: 'value', name: 'Bytes' },
-      ],
-      series,
-    }
-  }
-
+  const levelKeys = collectLevelKeys(sorted)
+  const series = [
+    {
+      name: '耗时(ms)',
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 0,
+      data: sorted.map((entry) => Number(entry.fields.durationMs ?? 0)),
+    },
+    {
+      name: '文件大小(Bytes)',
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 1,
+      data: sorted.map((entry) => Number(entry.fields.fileSizeBytes ?? 0)),
+    },
+    {
+      name: '采样大小(Bytes)',
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 1,
+      data: sorted.map((entry) => Number(entry.fields.analyzedBytes ?? 0)),
+    },
+    ...levelKeys.map((level) => ({
+      name: level,
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 0,
+      data: sorted.map((entry) => parseLevelCount(entry, level)),
+    })),
+  ]
   return {
     tooltip: { trigger: 'axis' },
     legend: { top: 0 },
-    grid: { top: 38, left: 56, right: 58, bottom: 38 },
+    grid: { top: 48, left: 56, right: 58, bottom: 38 },
     xAxis: { type: 'category', data: xAxisData },
     yAxis: [
+      { type: 'value', name: 'Count / ms' },
       { type: 'value', name: 'Bytes' },
-      { type: 'value', name: 'Block' },
     ],
-    series: [
-      {
-        name: '大小(Bytes)',
-        type: 'line',
-        smooth: true,
-        yAxisIndex: 0,
-        data: sorted.map((entry) => Number(entry.fields.sizeBytes ?? 0)),
-      },
-      {
-        name: '逻辑 Block',
-        type: 'line',
-        smooth: true,
-        yAxisIndex: 1,
-        data: sorted.map((entry) => Number(entry.fields.blockCount ?? 0)),
-      },
-      {
-        name: '物理副本 Block',
-        type: 'line',
-        smooth: true,
-        yAxisIndex: 1,
-        data: sorted.map((entry) => Number(entry.fields.blockInstanceCount ?? 0)),
-      },
-    ],
+    series,
   }
 })
 
 watch(
   () => route.query,
   () => {
-    const category = parseHistoryCategory(route.query.category)
     const path = resolveQueryPath(route.query.path)
     const limit = normalizeLimit(route.query.limit)
-    form.category = category
     form.path = path
     form.limit = limit
     if (path) {
@@ -284,13 +231,6 @@ watch(
   { immediate: true },
 )
 
-function handleCategoryChange() {
-  form.path = ''
-  entries.value = []
-  errorMessage.value = ''
-  queried.value = false
-}
-
 function handlePathSelected(value: string) {
   form.path = normalizeOptionalPath(value)
 }
@@ -302,12 +242,12 @@ function submitHistoryQuery() {
   }
   form.path = normalizePath(form.path)
   form.limit = normalizeLimit(form.limit)
-  const nextKey = buildQueryKey(form.category, form.path, form.limit)
+  const nextKey = buildQueryKey(form.path, form.limit)
   if (nextKey === routeStateKey.value) {
     void loadHistory()
     return
   }
-  void router.push(buildMetadataHistoryRoute(form.category, form.path, form.limit))
+  void router.push(buildMetadataHistoryRoute('log', form.path, form.limit))
 }
 
 async function loadHistory() {
@@ -316,16 +256,15 @@ async function loadHistory() {
     entries.value = []
     return
   }
-  const category = form.category
   const path = normalizePath(form.path)
   const limit = normalizeLimit(form.limit)
-  const requestKey = buildQueryKey(category, path, limit)
+  const requestKey = buildQueryKey(path, limit)
   activeRequestKey.value = requestKey
   loading.value = true
   errorMessage.value = ''
   queried.value = true
   try {
-    const data = await getHistory(category, path, limit)
+    const data = await getHistory('log', path, limit)
     if (activeRequestKey.value === requestKey) {
       entries.value = data
     }
@@ -362,8 +301,8 @@ function normalizeOptionalPath(value: string) {
   return value.trim() ? normalizePath(value) : ''
 }
 
-function buildQueryKey(category: HistoryCategory, path: string, limit: number) {
-  return `${category}|${path ? normalizePath(path) : ''}|${normalizeLimit(limit)}`
+function buildQueryKey(path: string, limit: number) {
+  return `log|${path ? normalizePath(path) : ''}|${normalizeLimit(limit)}`
 }
 </script>
 
@@ -380,7 +319,7 @@ function buildQueryKey(category: HistoryCategory, path: string, limit: number) {
 
 .history-query-grid {
   display: grid;
-  grid-template-columns: 220px 140px max-content;
+  grid-template-columns: 140px max-content;
   gap: 14px;
   align-items: end;
 }

@@ -2,13 +2,18 @@ package com.hdfsmanager.cluster.service;
 
 import com.hdfsmanager.cluster.dto.DataNodeInfoDTO;
 import com.hdfsmanager.cluster.dto.HdfsClusterStatusDTO;
+import com.hdfsmanager.cluster.dto.NameNodeMetadataDTO;
 import com.hdfsmanager.cluster.dto.StorageSummaryDTO;
 import com.hdfsmanager.common.error.HdfsOperationException;
 import com.hdfsmanager.config.HadoopProperties;
 import com.hdfsmanager.infrastructure.hdfs.HdfsFileSystemProvider;
 import com.hdfsmanager.util.StorageUnitUtils;
+import org.apache.hadoop.fs.ContentSummary;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.FsStatus;
+import org.apache.hadoop.fs.LocatedFileStatus;
+import org.apache.hadoop.fs.Path;
+import org.apache.hadoop.fs.RemoteIterator;
 import org.apache.hadoop.hdfs.DistributedFileSystem;
 import org.apache.hadoop.hdfs.protocol.DatanodeInfo;
 import org.apache.hadoop.hdfs.protocol.HdfsConstants;
@@ -53,6 +58,7 @@ public class ClusterStatusServiceImpl implements ClusterStatusService {
                     properties.getUser(),
                     fileSystem.getUri().toString(),
                     storage,
+                    collectNameNodeMetadata(fileSystem),
                     liveNodes.length,
                     deadNodes.length,
                     dataNodes,
@@ -77,6 +83,31 @@ public class ClusterStatusServiceImpl implements ClusterStatusService {
         String uri = fileSystem.getUri().toString();
         fileSystem.close();
         throw new HdfsOperationException("Configured default filesystem is not HDFS: " + uri);
+    }
+
+    private NameNodeMetadataDTO collectNameNodeMetadata(DistributedFileSystem fileSystem) throws IOException {
+        Path root = new Path("/");
+        ContentSummary summary = fileSystem.getContentSummary(root);
+        long blockCount = countBlocks(fileSystem, root);
+        long metadataObjectCount = summary.getFileCount() + summary.getDirectoryCount() + blockCount;
+        return new NameNodeMetadataDTO(
+                summary.getFileCount(),
+                summary.getDirectoryCount(),
+                blockCount,
+                metadataObjectCount,
+                fileSystem.getDefaultReplication(root),
+                fileSystem.getDefaultBlockSize(root)
+        );
+    }
+
+    private long countBlocks(DistributedFileSystem fileSystem, Path root) throws IOException {
+        long blockCount = 0L;
+        RemoteIterator<LocatedFileStatus> iterator = fileSystem.listFiles(root, true);
+        while (iterator.hasNext()) {
+            LocatedFileStatus status = iterator.next();
+            blockCount += status.getBlockLocations() == null ? 0 : status.getBlockLocations().length;
+        }
+        return blockCount;
     }
 
     private void addDataNodes(List<DataNodeInfoDTO> dataNodes, DatanodeInfo[] nodes, String nodeStatus) {

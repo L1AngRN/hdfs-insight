@@ -1,6 +1,7 @@
 package com.hdfsmanager.cluster.controller;
 
 import com.hdfsmanager.cluster.dto.HdfsClusterStatusDTO;
+import com.hdfsmanager.cluster.dto.NameNodeMetadataDTO;
 import com.hdfsmanager.cluster.dto.StorageSummaryDTO;
 import com.hdfsmanager.cluster.dto.YarnClusterStatusDTO;
 import com.hdfsmanager.cluster.dto.YarnNodeInfoDTO;
@@ -46,6 +47,7 @@ class ClusterControllerTest {
                 "hadoop",
                 "hdfs://master:8020",
                 new StorageSummaryDTO(1000L, 250L, 750L, 25.0),
+                new NameNodeMetadataDTO(10L, 3L, 12L, 25L, 2, 134217728L),
                 2,
                 0,
                 Collections.emptyList(),
@@ -59,6 +61,9 @@ class ClusterControllerTest {
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.defaultFs").value("hdfs://master:8020"))
                 .andExpect(jsonPath("$.data.storage.usedPercent").value(25.0))
+                .andExpect(jsonPath("$.data.nameNodeMetadata.fileCount").value(10))
+                .andExpect(jsonPath("$.data.nameNodeMetadata.blockCount").value(12))
+                .andExpect(jsonPath("$.data.nameNodeMetadata.defaultReplication").value(2))
                 .andExpect(jsonPath("$.data.liveDataNodeCount").value(2))
                 .andExpect(jsonPath("$.timestamp", notNullValue()));
     }

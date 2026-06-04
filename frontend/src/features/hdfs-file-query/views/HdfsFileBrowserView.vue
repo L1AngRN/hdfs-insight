@@ -105,13 +105,13 @@
                   <a v-if="item.type === 'FILE'" class="mini-button" :href="downloadUrl(item.path)"
                     >下载</a
                   >
-                  <RouterLink
+                  <button
                     v-if="item.type === 'FILE'"
                     class="mini-button"
-                    :to="`/files/block?path=${encodeURIComponent(item.path)}`"
+                    @click="openBlockDistribution(item.path)"
                   >
                     块分布
-                  </RouterLink>
+                  </button>
                   <RouterLink
                     v-if="item.type === 'FILE' && isLogFile(item.path)"
                     class="mini-button"
@@ -145,6 +145,11 @@
       :input-path="benchmarkInputPath"
       @close="closeBenchmarkDialog"
     />
+    <HdfsBlockDistributionDialog
+      :open="blockDialogOpen"
+      :path="blockDialogPath"
+      @close="closeBlockDistribution"
+    />
   </section>
 </template>
 
@@ -152,6 +157,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import BenchmarkDialog from '@/features/benchmark/components/BenchmarkDialog.vue'
+import HdfsBlockDistributionDialog from '@/features/hdfs-file-query/components/HdfsBlockDistributionDialog.vue'
 import { listFiles } from '@/features/hdfs-file-query/api/fileQueryApi'
 import type { FileMetadata } from '@/features/hdfs-file-query/types/fileQuery'
 import { getErrorMessage } from '@/shared/api/request'
@@ -163,6 +169,8 @@ const loading = ref(false)
 const errorMessage = ref('')
 const benchmarkDialogOpen = ref(false)
 const benchmarkInputPath = ref('')
+const blockDialogOpen = ref(false)
+const blockDialogPath = ref('')
 
 const isRootPath = computed(() => currentPath.value === '/')
 const breadcrumbSegments = computed(() => {
@@ -249,6 +257,15 @@ function openBenchmarkDialog(path: string) {
 
 function closeBenchmarkDialog() {
   benchmarkDialogOpen.value = false
+}
+
+function openBlockDistribution(path: string) {
+  blockDialogPath.value = path
+  blockDialogOpen.value = true
+}
+
+function closeBlockDistribution() {
+  blockDialogOpen.value = false
 }
 
 function downloadUrl(path: string) {

@@ -118,6 +118,27 @@ class HdfsFileServiceTest {
     }
 
     @Test
+    void overwriteShouldDeleteOriginalFileAndUploadReplacement() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "replacement.log", "text/plain", "new content".getBytes());
+        ByteArrayOutputStream writtenContent = new ByteArrayOutputStream();
+        Path targetPath = new Path("/course/archive/zookeeper-2015.log");
+
+        when(fileSystem.exists(targetPath)).thenReturn(true);
+        when(fileSystem.isFile(targetPath)).thenReturn(true);
+        when(fileSystem.delete(targetPath, false)).thenReturn(true);
+        when(fileSystem.create(targetPath, false)).thenReturn(new FSDataOutputStream(writtenContent, null));
+
+        FileOperationResult result = hdfsFileService.overwrite(file, "/course/archive/zookeeper-2015.log");
+
+        assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getOperation()).isEqualTo("OVERWRITE");
+        assertThat(result.getSourcePath()).isEqualTo("/course/archive/zookeeper-2015.log");
+        assertThat(result.getTargetPath()).isEqualTo("/course/archive/zookeeper-2015.log");
+        assertThat(writtenContent.toString()).isEqualTo("new content");
+        verify(fileSystem).delete(targetPath, false);
+    }
+
+    @Test
     void appendShouldUseHdfsAppendStream() throws Exception {
         ByteArrayOutputStream writtenContent = new ByteArrayOutputStream();
         when(fileSystem.exists(new Path("/course/archive/zookeeper-2015.log"))).thenReturn(true);

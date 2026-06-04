@@ -15,12 +15,7 @@ const router = createRouter({
     {
       path: '/files',
       name: 'hdfs-file-browser',
-      component: () => import('@/features/hdfs-file-query/views/HdfsFileBrowserView.vue'),
-    },
-    {
-      path: '/files/block',
-      name: 'hdfs-block-analysis',
-      component: () => import('@/features/hdfs-file-query/views/HdfsBlockAnalysisView.vue'),
+      component: () => import('@/features/hdfs-file-operations/views/HdfsFileOperationsView.vue'),
     },
     {
       path: '/files/analysis',
@@ -34,8 +29,7 @@ const router = createRouter({
     },
     {
       path: '/file-operations',
-      name: 'hdfs-file-operations',
-      component: () => import('@/features/hdfs-file-operations/views/HdfsFileOperationsView.vue'),
+      redirect: '/files',
     },
     {
       path: '/spark',

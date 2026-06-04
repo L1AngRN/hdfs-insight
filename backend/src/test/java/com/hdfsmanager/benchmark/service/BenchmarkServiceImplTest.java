@@ -2,21 +2,31 @@ package com.hdfsmanager.benchmark.service;
 
 import com.hdfsmanager.benchmark.dto.BenchmarkRequest;
 import com.hdfsmanager.benchmark.dto.BenchmarkResponse;
+import com.hdfsmanager.infrastructure.hdfs.HdfsFileSystemProvider;
 import com.hdfsmanager.loganalysis.dto.LogLevelAnalysisResponse;
 import com.hdfsmanager.loganalysis.dto.LogLevelStatResponse;
 import com.hdfsmanager.loganalysis.service.LogAnalysisService;
 import com.hdfsmanager.metadata.dto.BenchmarkSnapshot;
-import com.hdfsmanager.metadata.dto.FileMetadataSnapshot;
 import com.hdfsmanager.metadata.dto.LogLevelSnapshot;
 import com.hdfsmanager.metadata.dto.MetadataHistoryEntry;
 import com.hdfsmanager.metadata.service.HBaseMetadataService;
 import com.hdfsmanager.spark.dto.SparkJobRequest;
 import com.hdfsmanager.spark.dto.SparkJobResponse;
 import com.hdfsmanager.spark.dto.SparkJobStatus;
+import com.hdfsmanager.spark.dto.SparkLogLevelResultResponse;
 import com.hdfsmanager.spark.service.SparkJobService;
+import org.apache.hadoop.fs.FSDataInputStream;
+import org.apache.hadoop.fs.FSDataOutputStream;
+import org.apache.hadoop.fs.FSInputStream;
+import org.apache.hadoop.fs.FileStatus;
+import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.Path;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BenchmarkServiceImplTest {
@@ -72,10 +83,13 @@ class BenchmarkServiceImplTest {
 
         assertThat(logAnalysisService.calls.get()).isEqualTo(1);
         assertThat(sparkJobService.submittedRequest.get()).isNotNull();
-        assertThat(metadataService.savedBenchmarks).hasSize(2);
+        assertThat(metadataService.savedBenchmarks).hasSize(3);
         assertThat(metadataService.savedBenchmarks.get(1).getBenchmarkId()).isEqualTo(submitted.getBenchmarkId());
-        assertThat(metadataService.savedBenchmarks.get(1).getStatus()).isEqualTo("SUCCESS");
-        assertThat(metadataService.savedBenchmarks.get(1).getCapturedAt()).isEqualTo(submitted.getCapturedAt());
+        assertThat(metadataService.savedBenchmarks.get(1).getStatus()).isEqualTo("RUNNING");
+        assertThat(metadataService.savedBenchmarks.get(1).getSparkJobId()).isEqualTo("job-1");
+        assertThat(metadataService.savedBenchmarks.get(2).getBenchmarkId()).isEqualTo(submitted.getBenchmarkId());
+        assertThat(metadataService.savedBenchmarks.get(2).getStatus()).isEqualTo("SUCCESS");
+        assertThat(metadataService.savedBenchmarks.get(2).getCapturedAt()).isEqualTo(submitted.getCapturedAt());
     }
 
     @Test
@@ -114,6 +128,49 @@ class BenchmarkServiceImplTest {
                 .isEqualTo(response.getDistributed().getOutputPath());
         assertThat(sparkJobService.submittedRequest.get().getOutputPath())
                 .isNotEqualTo("/user/should-not-be-used");
+    }
+
+    @Test
+    void benchmarkCreatesSampleParentDirectoryBeforeSubmittingSpark() throws Exception {
+        LogAnalysisService logAnalysisService = mock(LogAnalysisService.class);
+        when(logAnalysisService.analyzeLevels(eq("/course/logs/HDFS.log"), any(), eq("tail")))
+                .thenReturn(logResponse());
+        CapturingSparkJobService sparkJobService = new CapturingSparkJobService();
+        @SuppressWarnings("unchecked")
+        ObjectProvider<SparkJobService> sparkJobServiceProvider = mock(ObjectProvider.class);
+        when(sparkJobServiceProvider.getIfAvailable()).thenReturn(sparkJobService);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<HBaseMetadataService> metadataServiceProvider = mock(ObjectProvider.class);
+        when(metadataServiceProvider.getIfAvailable()).thenReturn(null);
+        HdfsFileSystemProvider fileSystemProvider = mock(HdfsFileSystemProvider.class);
+        FileSystem fileSystem = mock(FileSystem.class);
+        Path inputPath = new Path("/course/logs/HDFS.log");
+        byte[] content = "INFO start\nERROR failed\n".getBytes();
+        ByteArrayOutputStream sampleContent = new ByteArrayOutputStream();
+
+        when(fileSystemProvider.createFileSystem()).thenReturn(fileSystem);
+        when(fileSystem.exists(any(Path.class))).thenAnswer(invocation -> inputPath.equals(invocation.getArgument(0)));
+        when(fileSystem.getFileStatus(inputPath)).thenReturn(new FileStatus(content.length, false, 1, 1024, 0, inputPath));
+        when(fileSystem.open(inputPath)).thenReturn(new FSDataInputStream(new ByteArrayFsInputStream(content)));
+        when(fileSystem.mkdirs(new Path("/course/spark-output/benchmark"))).thenReturn(true);
+        when(fileSystem.create(any(Path.class), eq(true))).thenReturn(new FSDataOutputStream(sampleContent, null));
+
+        ManualExecutorService executorService = new ManualExecutorService();
+        BenchmarkServiceImpl service = new BenchmarkServiceImpl(logAnalysisService, fileSystemProvider,
+                sparkJobServiceProvider, metadataServiceProvider, executorService);
+        BenchmarkRequest request = new BenchmarkRequest();
+        request.setInputPath("/course/logs/HDFS.log");
+        request.setRunSpark(true);
+
+        BenchmarkResponse response = service.runLogLevelBenchmark(request);
+        executorService.runNext();
+
+        verify(fileSystem).mkdirs(new Path("/course/spark-output/benchmark"));
+        assertThat(sampleContent.toString()).isEqualTo("INFO start\nERROR failed\n");
+        assertThat(sparkJobService.submittedRequest.get().getInputPath())
+                .isEqualTo(response.getDistributed().getOutputPath() + ".sample");
+        assertThat(sparkJobService.submittedRequest.get().getOutputPath())
+                .isEqualTo(response.getDistributed().getOutputPath());
     }
 
     @Test
@@ -294,6 +351,11 @@ class BenchmarkServiceImplTest {
         }
 
         @Override
+        public SparkLogLevelResultResponse getLogLevelResult(String jobId) {
+            return new SparkLogLevelResultResponse();
+        }
+
+        @Override
         public List<SparkJobResponse> listJobs() {
             return Collections.emptyList();
         }
@@ -320,6 +382,11 @@ class BenchmarkServiceImplTest {
         }
 
         @Override
+        public SparkLogLevelResultResponse getLogLevelResult(String jobId) {
+            return new SparkLogLevelResultResponse();
+        }
+
+        @Override
         public java.util.List<SparkJobResponse> listJobs() {
             return Collections.emptyList();
         }
@@ -331,6 +398,46 @@ class BenchmarkServiceImplTest {
                     : "/course/spark-output/benchmark/Zookeeper-20260604-144700";
             return new SparkJobResponse("job-1", "application_1_1", status, "/course/logs/Zookeeper.log",
                     outputPath, now, now, now, 10L, null, null, null);
+        }
+    }
+
+    private static class ByteArrayFsInputStream extends FSInputStream {
+
+        private final ByteArrayInputStream delegate;
+
+        ByteArrayFsInputStream(byte[] content) {
+            this.delegate = new ByteArrayInputStream(content);
+        }
+
+        @Override
+        public void seek(long desired) {
+            delegate.reset();
+            delegate.skip(desired);
+        }
+
+        @Override
+        public long getPos() {
+            return 0;
+        }
+
+        @Override
+        public boolean seekToNewSource(long targetPos) {
+            return false;
+        }
+
+        @Override
+        public int read() {
+            return delegate.read();
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) {
+            return delegate.read(bytes, offset, length);
+        }
+
+        @Override
+        public void close() throws IOException {
+            delegate.close();
         }
     }
 
@@ -348,10 +455,6 @@ class BenchmarkServiceImplTest {
         }
 
         @Override
-        public void saveFileMetadata(FileMetadataSnapshot snapshot) {
-        }
-
-        @Override
         public void saveLogLevelStat(LogLevelSnapshot snapshot) {
         }
 
@@ -359,11 +462,6 @@ class BenchmarkServiceImplTest {
         public void saveBenchmarkResult(BenchmarkSnapshot snapshot) {
             savedBenchmark.set(snapshot);
             savedBenchmarks.add(snapshot);
-        }
-
-        @Override
-        public List<MetadataHistoryEntry> queryFileMetadataHistory(String path, int limit) {
-            return Collections.emptyList();
         }
 
         @Override
