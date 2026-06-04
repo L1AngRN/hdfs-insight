@@ -9,6 +9,7 @@ import com.hdfsmanager.spark.dto.SparkJobStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -45,6 +46,7 @@ public class SparkJobServiceImpl implements SparkJobService {
     private final ExecutorService executorService;
     private final Map<String, SparkJobRecord> jobs = new ConcurrentHashMap<>();
 
+    @Autowired
     public SparkJobServiceImpl(SparkProperties sparkProperties,
                                ObjectProvider<HBaseProperties> hbasePropertiesProvider) {
         this(sparkProperties, hbasePropertiesProvider, Executors.newFixedThreadPool(2));

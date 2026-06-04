@@ -296,7 +296,12 @@
     <section v-if="selectedJob" class="panel">
       <div class="panel-heading">
         <h2>HBase 持久化结果</h2>
-        <span>{{ loadingHistory ? '读取中…' : `${logHistory.length} 条快照` }}</span>
+        <div class="actions-cell">
+          <RouterLink class="ghost-button" :to="buildMetadataHistoryRoute('log', selectedJob.inputPath)">
+            日志趋势
+          </RouterLink>
+          <span>{{ loadingHistory ? '读取中…' : `${logHistory.length} 条快照` }}</span>
+        </div>
       </div>
       <p v-if="historyError" class="notice notice--error">{{ historyError }}</p>
       <div v-else-if="loadingHistory" class="empty-state">
@@ -337,9 +342,10 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { getHistory } from '@/features/metadata-history/api/metadataHistoryApi'
 import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
+import { buildMetadataHistoryRoute } from '@/features/metadata-history/utils/metadataHistoryRoute'
 import { listFiles } from '@/features/hdfs-file-query/api/fileQueryApi'
 import type { FileMetadata } from '@/features/hdfs-file-query/types/fileQuery'
 import { getSparkJob, listSparkJobs, submitLogLevelJob } from '@/features/spark-jobs/api/sparkApi'

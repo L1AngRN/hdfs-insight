@@ -6,7 +6,8 @@
         <h1>{{ title }}</h1>
         <p>{{ description }}</p>
       </div>
-      <button class="ghost-button" :disabled="loading" @click="loadFiles">
+      <button class="ghost-button" :class="{ 'is-loading': loading }" :disabled="loading" @click="loadFiles">
+        <span v-if="loading" class="loading-spinner" aria-hidden="true"></span>
         {{ loading ? '刷新中...' : '刷新目录' }}
       </button>
     </header>
@@ -43,7 +44,14 @@
         <span>已选择：{{ modelValue || placeholder }}</span>
       </div>
 
-      <div class="table-wrap explorer-table-wrap hdfs-path-picker__table-wrap">
+      <div
+        class="table-wrap explorer-table-wrap hdfs-path-picker__table-wrap"
+        :class="{ 'is-loading': loading }"
+      >
+        <div v-if="loading" class="directory-loading" role="status" aria-live="polite">
+          <span class="loading-spinner loading-spinner--large" aria-hidden="true"></span>
+          <span>正在加载目录内容，请稍候...</span>
+        </div>
         <table class="explorer-table">
           <thead>
             <tr>
@@ -92,7 +100,7 @@
                   :class="{ 'hdfs-path-picker__select-button--active': item.path === modelValue }"
                   @click="selectPath(item.path)"
                 >
-                  {{ item.path === modelValue ? '已选择' : '选择' }}
+                  {{ item.path === modelValue ? '取消' : '选择' }}
                 </button>
                 <span v-else-if="item.type === 'FILE'" class="hdfs-path-picker__muted-action"
                   >不可选择</span
@@ -165,9 +173,8 @@ const normalizedExtensions = computed(() =>
 watch(
   () => props.modelValue,
   (value) => {
-    if (!value) return
-    const nextDirectory =
-      props.mode === 'directory' ? normalizePath(value) : directoryFromPath(value)
+    if (!value || props.mode === 'directory') return
+    const nextDirectory = directoryFromPath(value)
     if (nextDirectory !== currentPath.value) {
       currentPath.value = nextDirectory
       void loadFiles()
@@ -214,7 +221,7 @@ function goParent() {
 }
 
 function selectPath(path: string) {
-  emit('update:modelValue', path)
+  emit('update:modelValue', path === props.modelValue ? '' : path)
 }
 
 function canSelect(item: FileMetadata) {

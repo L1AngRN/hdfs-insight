@@ -41,12 +41,7 @@
 
       <details class="advanced-settings">
         <summary>高级设置</summary>
-        <div class="advanced-grid">
-          <label>
-            Spark 输出目录
-            <input v-model="form.outputPath" placeholder="/course/spark-output/benchmark" />
-            <span>Spark 统计结果写入 HDFS 的位置，演示时保持默认即可。</span>
-          </label>
+        <div class="advanced-grid advanced-grid--single">
           <label>
             单机采样大小（MB）
             <input v-model.number="singleMachineMaxMb" type="number" min="1" max="50" />
@@ -58,6 +53,46 @@
 
     <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
     <p v-if="hint" class="notice notice--warn">{{ hint }}</p>
+
+    <section v-if="selectedLogPath" class="panel">
+      <div class="panel-heading">
+        <h2>性能对比历史</h2>
+        <span>{{ loadingHistory ? '读取中…' : `${history.length} 条记录${pollingHistory ? ' · 自动刷新中' : ''}` }}</span>
+      </div>
+      <p v-if="historyError" class="notice notice--error">{{ historyError }}</p>
+      <div v-else-if="loadingHistory && !history.length" class="empty-state">正在从 HBase 读取历史对比记录。</div>
+      <div v-else-if="!history.length" class="empty-state">
+        当前日志暂无性能对比历史，运行一次对比后会保存到 HBase。
+      </div>
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>状态</th>
+              <th>阶段</th>
+              <th>单机耗时</th>
+              <th>Spark 耗时</th>
+              <th>加速比</th>
+              <th>错误原因</th>
+              <th>输出目录</th>
+              <th>记录时间</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="entry in history" :key="entry.rowKey">
+              <td>{{ entry.fields.status ?? '—' }}</td>
+              <td>{{ benchmarkStage(entry) }}</td>
+              <td>{{ formatDuration(toNumber(entry.fields.singleDurationMs)) }}</td>
+              <td>{{ formatDuration(toNumber(entry.fields.sparkDurationMs)) }}</td>
+              <td>{{ formatSpeedup(entry.fields.speedup) }}</td>
+              <td class="path-cell">{{ benchmarkError(entry) }}</td>
+              <td class="path-cell">{{ entry.fields.outputPath || '—' }}</td>
+              <td>{{ formatInstant(entry.capturedAt) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <div v-if="result" class="summary-grid">
       <article class="metric-card">
@@ -117,6 +152,10 @@
             <dd>{{ result.distributed.yarnAppId ?? '—' }}</dd>
           </div>
           <div>
+            <dt>输出目录</dt>
+            <dd>{{ result.distributed.outputPath ?? '—' }}</dd>
+          </div>
+          <div>
             <dt>状态</dt>
             <dd>{{ result.distributed.status }}</dd>
           </div>
@@ -135,28 +174,31 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { EChartsOption } from 'echarts'
 import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
 import HdfsPathPicker from '@/shared/components/hdfs/HdfsPathPicker.vue'
-import { runLogLevelBenchmark } from '@/features/benchmark/api/benchmarkApi'
+import { getBenchmarkHistory, runLogLevelBenchmark } from '@/features/benchmark/api/benchmarkApi'
 import type { BenchmarkResponse } from '@/features/benchmark/types/benchmark'
+import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
 import { getErrorMessage } from '@/shared/api/request'
 
 const route = useRoute()
 const initialPath = (route.query.path as string | undefined) ?? ''
 
-const form = reactive({
-  outputPath: '/course/spark-output/benchmark',
-})
-
 const selectedLogPath = ref(isLogFile(initialPath) ? initialPath : '')
 const singleMachineMaxMb = ref(50)
 const result = ref<BenchmarkResponse | null>(null)
+const history = ref<MetadataHistoryEntry[]>([])
+const loadingHistory = ref(false)
+const historyError = ref('')
 const running = ref(false)
+const pollingHistory = ref(false)
 const errorMessage = ref('')
 const hint = ref('')
+
+let historyTimer: number | null = null
 
 const singleLevels = computed<Array<[string, number]>>(() => {
   if (!result.value) return []
@@ -200,21 +242,17 @@ async function runBenchmark() {
     errorMessage.value = '请先选择一个日志文件'
     return
   }
-  if (!form.outputPath.trim()) {
-    errorMessage.value = 'Spark 输出目录不能为空'
-    return
-  }
   running.value = true
   errorMessage.value = ''
   hint.value = '正在执行单机统计和 Spark 分布式统计，Spark 作业可能需要数分钟…'
   try {
     result.value = await runLogLevelBenchmark({
       inputPath: selectedLogPath.value,
-      outputPath: normalizePath(form.outputPath),
       maxBytes: normalizeMaxBytes(singleMachineMaxMb.value),
       runSpark: true,
     })
-    hint.value = ''
+    await loadHistory()
+    hint.value = `性能对比任务已提交${result.value.benchmarkId ? `：${shortJobId(result.value.benchmarkId)}` : ''}，刷新页面后可在历史记录中继续查看。`
   } catch (error) {
     errorMessage.value = getErrorMessage(error)
     hint.value = ''
@@ -227,10 +265,52 @@ function isLogFile(path: string) {
   return /\.(log|txt)$/i.test(path)
 }
 
-function normalizePath(value: string) {
-  const trimmed = value.trim() || '/'
-  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
-  return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
+async function loadHistory() {
+  if (!selectedLogPath.value) {
+    history.value = []
+    historyError.value = ''
+    stopHistoryPolling()
+    return
+  }
+  loadingHistory.value = true
+  historyError.value = ''
+  try {
+    history.value = await getBenchmarkHistory(selectedLogPath.value, 20)
+    syncHistoryPolling()
+  } catch (error) {
+    history.value = []
+    historyError.value = getErrorMessage(error)
+    stopHistoryPolling()
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+function hasRunningHistory() {
+  return history.value.some((entry) => entry.fields.status === 'RUNNING')
+}
+
+function syncHistoryPolling() {
+  if (hasRunningHistory()) {
+    startHistoryPolling()
+  } else {
+    stopHistoryPolling()
+  }
+}
+
+function startHistoryPolling() {
+  if (historyTimer !== null) return
+  pollingHistory.value = true
+  historyTimer = window.setInterval(() => {
+    void loadHistory()
+  }, 5000)
+}
+
+function stopHistoryPolling() {
+  pollingHistory.value = false
+  if (historyTimer === null) return
+  window.clearInterval(historyTimer)
+  historyTimer = null
 }
 
 function normalizeMaxBytes(value: number) {
@@ -252,9 +332,60 @@ function formatDuration(ms: number) {
   return `${minutes} m ${rest} s`
 }
 
+function toNumber(value: string | undefined) {
+  if (!value) return 0
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function formatSpeedup(value: string | undefined) {
+  const parsed = toNumber(value)
+  return parsed > 0 ? `${parsed.toFixed(2)}×` : '—'
+}
+
+function benchmarkStage(entry: MetadataHistoryEntry) {
+  const status = entry.fields.status
+  if (status === 'SUCCESS') return '已完成'
+  if (status === 'FAILED') return '失败'
+  if (status === 'TIMEOUT') return '超时'
+  if (status === 'DISABLED') return 'Spark 未启用'
+  if (status === 'RUNNING') {
+    if (toNumber(entry.fields.sparkDurationMs) > 0) return 'Spark 收尾中'
+    if (toNumber(entry.fields.singleDurationMs) > 0 || toNumber(entry.fields.singleLineCount) > 0) {
+      return 'Spark 运行中'
+    }
+    return '已提交'
+  }
+  return '—'
+}
+
+function benchmarkError(entry: MetadataHistoryEntry) {
+  return entry.fields.sparkErrorMessage || entry.fields.singleErrorMessage || '—'
+}
+
+function formatInstant(value: string) {
+  try {
+    return new Date(value).toLocaleString()
+  } catch {
+    return value
+  }
+}
+
 function shortJobId(value: string) {
   return value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value
 }
+
+watch(selectedLogPath, () => {
+  void loadHistory()
+})
+
+onMounted(() => {
+  void loadHistory()
+})
+
+onBeforeUnmount(() => {
+  stopHistoryPolling()
+})
 </script>
 
 <style scoped src="@/features/hdfs-file-query/views/file-query.css"></style>

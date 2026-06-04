@@ -40,7 +40,15 @@ const router = createRouter({
     {
       path: '/spark',
       name: 'spark-jobs',
-      component: () => import('@/features/spark-jobs/views/SparkJobsView.vue'),
+      redirect: (to) => ({
+        path: '/log-analysis',
+        query: {
+          ...to.query,
+          path: to.query.path ?? to.query.inputPath,
+          inputPath: undefined,
+          mode: undefined,
+        },
+      }),
     },
     {
       path: '/metadata/history',

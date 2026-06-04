@@ -15,7 +15,7 @@
       </div>
     </div>
 
-    <div class="toolbar-card">
+    <div class="toolbar-card block-toolbar">
       <label>
         文件路径
         <input
@@ -27,6 +27,9 @@
       <button :disabled="loading" @click="loadBlocks">
         {{ loading ? '分析中...' : '查看 Block 分布' }}
       </button>
+      <RouterLink class="ghost-button" :to="buildMetadataHistoryRoute('file', normalizePath(pathInput))">
+        文件历史趋势
+      </RouterLink>
       <RouterLink class="ghost-button" to="/files">返回文件浏览</RouterLink>
     </div>
 
@@ -98,6 +101,7 @@ import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { getFileBlocks } from '@/features/hdfs-file-query/api/fileQueryApi'
 import type { FileBlockAnalysis } from '@/features/hdfs-file-query/types/fileQuery'
+import { buildMetadataHistoryRoute } from '@/features/metadata-history/utils/metadataHistoryRoute'
 import { getErrorMessage } from '@/shared/api/request'
 import { formatBytes } from '@/shared/utils/storageFormat'
 
@@ -130,6 +134,10 @@ onMounted(loadBlocks)
 
 <style scoped src="./file-query.css"></style>
 <style scoped>
+.block-toolbar {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
 .block-matrix {
   display: grid;
   gap: 12px;

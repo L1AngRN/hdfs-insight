@@ -11,39 +11,32 @@
       </div>
     </div>
 
+    <HdfsPathPicker
+      v-model="form.path"
+      mode="directory"
+      title="选择分析目录"
+      description="从 HDFS 目录中选择需要生成体检报告的目录。"
+      start-path="/course/logs"
+      placeholder="尚未选择目录"
+    />
+
     <form class="panel directory-report-form" @submit.prevent="startTask">
-      <div class="report-form-main">
-        <label>
-          分析目录
-          <input v-model="form.path" placeholder="/course/logs" />
+      <div class="panel-heading report-panel-heading">
+        <div>
+          <h2>分析配置</h2>
+          <p>设置目录扫描范围，分析路径以上方选择器的已选目录为准。</p>
+        </div>
+      </div>
+
+      <div class="directory-config-grid">
+        <label class="scan-limit-field">
+          最大扫描文件数
+          <input v-model.number="form.maxFiles" type="number" min="1" max="10000" />
         </label>
-        <button type="submit" class="primary-action" :disabled="loading">
+        <button type="submit" class="primary-action" :disabled="loading || !form.path">
           {{ loading ? '分析中...' : '开始分析' }}
         </button>
       </div>
-
-      <details class="advanced-settings">
-        <summary>高级设置</summary>
-        <div class="advanced-grid">
-          <label>
-            最大扫描文件数
-            <input v-model.number="form.maxFiles" type="number" min="1" max="10000" />
-            <span>限制递归扫描文件数量，避免大目录长时间占用 NameNode RPC。</span>
-          </label>
-          <label class="check-label">
-            <input v-model="form.includeFileTypeStats" type="checkbox" />
-            文件类型分布
-          </label>
-          <label class="check-label">
-            <input v-model="form.includeSizeBucketStats" type="checkbox" />
-            文件大小分布
-          </label>
-          <label class="check-label">
-            <input v-model="form.includeBlockStats" type="checkbox" />
-            DataNode 存储分布
-          </label>
-        </div>
-      </details>
     </form>
 
     <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
@@ -51,17 +44,7 @@
       已达到扫描上限，仅统计前 {{ task.scanLimit }} 个文件；当前结果可能不是完整目录数据。
     </p>
 
-    <section v-if="!task" class="panel directory-empty-report">
-      <h2>等待生成目录体检报告</h2>
-      <p>输入目录后点击“开始分析”，系统会递归统计该目录及子目录下的文件构成。</p>
-      <ul>
-        <li>文件类型分布：用于了解目录里主要是日志、CSV、视频还是其他文件。</li>
-        <li>文件大小分布：用于发现小文件过多或大文件集中等情况。</li>
-        <li>DataNode 存储分布：用于观察 HDFS Block 副本是否分布均衡。</li>
-      </ul>
-    </section>
-
-    <template v-else>
+    <template v-if="task">
       <div class="summary-grid directory-summary-grid">
         <article class="metric-card report-metric-card">
           <span>扫描文件数</span>
@@ -76,7 +59,7 @@
         <article class="metric-card report-metric-card">
           <span>Block 总数</span>
           <strong>{{ task.totalBlockCount }}</strong>
-          <small>{{ form.includeBlockStats ? '逻辑块数量' : '未启用 Block 统计' }}</small>
+          <small>逻辑块数量</small>
         </article>
         <article class="metric-card report-metric-card">
           <span>Block 副本数</span>
@@ -182,8 +165,9 @@ import {
   createDirectoryAnalysisTask,
   getDirectoryAnalysisTask,
 } from '@/features/hdfs-file-query/api/fileQueryApi'
-import type { DirectoryAnalysisTask } from '@/features/hdfs-file-query/types/fileQuery'
+import type { CountStat, DirectoryAnalysisTask } from '@/features/hdfs-file-query/types/fileQuery'
 import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
+import HdfsPathPicker from '@/shared/components/hdfs/HdfsPathPicker.vue'
 import { getErrorMessage } from '@/shared/api/request'
 import { formatDateTime } from '@/shared/utils/storageFormat'
 
@@ -200,18 +184,15 @@ const loading = ref(false)
 const errorMessage = ref('')
 let timer: number | undefined
 
-const hasFileTypeStats = computed(() =>
-  (task.value?.fileTypeStats ?? []).some((item) => item.count > 0),
-)
+const normalizedFileTypeStats = computed(() => groupFileTypeStats(task.value?.fileTypeStats ?? []))
+const hasFileTypeStats = computed(() => normalizedFileTypeStats.value.some((item) => item.count > 0))
 const hasSizeBucketStats = computed(() =>
   (task.value?.fileSizeBucketStats ?? []).some((item) => item.count > 0),
 )
 const hasDataNodeStats = computed(() =>
   (task.value?.dataNodeBlockStats ?? []).some((item) => item.blockInstanceCount > 0),
 )
-const fileTypeCount = computed(
-  () => (task.value?.fileTypeStats ?? []).filter((item) => item.count > 0).length,
-)
+const fileTypeCount = computed(() => normalizedFileTypeStats.value.filter((item) => item.count > 0).length)
 
 const chartColors = ['#1d4ed8', '#06b6d4', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6']
 
@@ -230,7 +211,7 @@ const fileTypeChartOption = computed<EChartsOption>(() => ({
       center: ['50%', '42%'],
       avoidLabelOverlap: true,
       label: { formatter: '{b}\n{c} 个', color: '#0f172a', fontWeight: 800 },
-      data: (task.value?.fileTypeStats ?? [])
+      data: normalizedFileTypeStats.value
         .filter((item) => item.count > 0)
         .map((item) => ({ name: item.name, value: item.count })),
     },
@@ -329,6 +310,22 @@ function normalizePath(value: string) {
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`
 }
 
+function groupFileTypeStats(stats: CountStat[]) {
+  const grouped = new Map<string, number>()
+  stats.forEach((item) => {
+    const name = normalizeFileTypeName(item.name)
+    grouped.set(name, (grouped.get(name) ?? 0) + item.count)
+  })
+  return Array.from(grouped.entries()).map(([name, count]) => ({ name, count }))
+}
+
+function normalizeFileTypeName(name: string) {
+  if (!/^\.[a-z0-9]{1,12}$/i.test(name) || /^\.\d+$/.test(name)) {
+    return '其他'
+  }
+  return name.toLowerCase()
+}
+
 function clearTimer() {
   if (timer !== undefined) {
     window.clearInterval(timer)
@@ -354,75 +351,21 @@ onBeforeUnmount(clearTimer)
   gap: 14px;
 }
 
-.report-form-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: end;
-}
-
 .primary-action {
-  min-height: 42px;
+  width: fit-content;
+  min-height: 34px;
+  padding: 0 12px;
 }
 
-.advanced-settings {
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 12px 14px;
-  background: #f8fafc;
-}
-
-.advanced-settings summary {
-  cursor: pointer;
-  color: #1d4ed8;
-  font-weight: 900;
-}
-
-.advanced-grid {
+.directory-config-grid {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) repeat(3, auto);
+  grid-template-columns: minmax(220px, 320px) auto;
   gap: 14px;
   align-items: end;
-  margin-top: 14px;
 }
 
-.advanced-grid label span {
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.5;
-}
-
-.check-label {
-  align-items: center;
-  flex-direction: row;
-  min-height: 42px;
-}
-
-.check-label input {
-  width: 16px;
-  min-height: 16px;
-}
-
-.directory-empty-report {
-  color: #475569;
-}
-
-.directory-empty-report h2 {
-  margin: 0 0 8px;
-  color: #0f172a;
-}
-
-.directory-empty-report p {
-  margin: 0 0 12px;
-  line-height: 1.7;
-}
-
-.directory-empty-report ul {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding-left: 20px;
+.scan-limit-field {
+  max-width: 320px;
 }
 
 .directory-summary-grid {
@@ -477,8 +420,7 @@ onBeforeUnmount(clearTimer)
 }
 
 @media (max-width: 980px) {
-  .report-form-main,
-  .advanced-grid,
+  .directory-config-grid,
   .directory-summary-grid,
   .directory-chart-grid,
   .report-task-list {

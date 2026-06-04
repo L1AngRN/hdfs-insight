@@ -37,7 +37,8 @@
             <span v-if="index < breadcrumbSegments.length - 1" class="breadcrumb-separator">/</span>
           </template>
         </nav>
-        <button :disabled="loading" @click="refreshBrowser">
+        <button :class="{ 'is-loading': loading }" :disabled="loading" @click="refreshBrowser">
+          <span v-if="loading" class="loading-spinner" aria-hidden="true"></span>
           {{ loading ? '刷新中...' : '刷新' }}
         </button>
       </div>
@@ -49,7 +50,11 @@
           <span>{{ files.length }} 个项目</span>
         </div>
 
-        <div class="table-wrap explorer-table-wrap">
+        <div class="table-wrap explorer-table-wrap" :class="{ 'is-loading': loading }">
+          <div v-if="loading" class="directory-loading" role="status" aria-live="polite">
+            <span class="loading-spinner loading-spinner--large" aria-hidden="true"></span>
+            <span>正在加载目录内容，请稍候...</span>
+          </div>
           <table class="explorer-table">
             <thead>
               <tr>
@@ -90,6 +95,13 @@
                   >
                     打开
                   </button>
+                  <RouterLink
+                    v-if="item.type === 'DIRECTORY'"
+                    class="mini-button"
+                    :to="`/files/analysis?path=${encodeURIComponent(item.path)}`"
+                  >
+                    目录分析
+                  </RouterLink>
                   <a v-if="item.type === 'FILE'" class="mini-button" :href="downloadUrl(item.path)"
                     >下载</a
                   >
@@ -105,14 +117,7 @@
                     class="mini-button"
                     :to="`/log-analysis?path=${encodeURIComponent(item.path)}`"
                   >
-                    日志
-                  </RouterLink>
-                  <RouterLink
-                    v-if="item.type === 'FILE' && isLogFile(item.path)"
-                    class="mini-button"
-                    :to="`/spark?inputPath=${encodeURIComponent(item.path)}`"
-                  >
-                    Spark
+                    日志分析
                   </RouterLink>
                   <button
                     v-if="item.type === 'FILE' && isLogFile(item.path)"

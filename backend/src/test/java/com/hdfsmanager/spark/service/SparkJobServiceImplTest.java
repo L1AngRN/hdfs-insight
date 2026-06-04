@@ -6,6 +6,7 @@ import com.hdfsmanager.spark.dto.SparkJobRequest;
 import com.hdfsmanager.spark.dto.SparkJobResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.util.Collections;
 import java.util.List;
@@ -16,6 +17,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class SparkJobServiceImplTest {
+
+    @Test
+    void springInstantiatesServiceWithDependencyConstructor() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            SparkProperties sparkProperties = new SparkProperties();
+            sparkProperties.setSparkHome("/opt/module/spark");
+            sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
+            sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+
+            context.registerBean(SparkProperties.class, () -> sparkProperties);
+            context.registerBean(SparkJobServiceImpl.class);
+            context.refresh();
+
+            SparkJobService service = context.getBean(SparkJobService.class);
+
+            assertThat(service).isInstanceOf(SparkJobServiceImpl.class);
+            assertThat(service.isEnabled()).isTrue();
+        }
+    }
 
     @Test
     void generatesDefaultOutputPathWhenRequestOmitsOutputPath() {

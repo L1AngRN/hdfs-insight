@@ -23,9 +23,7 @@ const navGroups = [
   {
     label: '任务与分析',
     links: [
-      { label: 'Spark 作业', to: '/spark' },
       { label: '日志分析', to: '/log-analysis' },
-      { label: '历史趋势', to: '/metadata/history' },
     ],
   },
 ]

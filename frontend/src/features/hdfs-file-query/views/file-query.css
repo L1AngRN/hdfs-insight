@@ -430,7 +430,53 @@ dd {
 }
 
 .explorer-table-wrap {
+  position: relative;
   min-height: 360px;
+}
+
+.explorer-table-wrap.is-loading .explorer-table {
+  opacity: 0.42;
+}
+
+.directory-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  color: #1d4ed8;
+  background: rgb(255 255 255 / 76%);
+  font-size: 14px;
+  font-weight: 900;
+  backdrop-filter: blur(2px);
+}
+
+.loading-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgb(29 78 216 / 24%);
+  border-top-color: currentcolor;
+  border-radius: 999px;
+  animation: loading-spin 0.8s linear infinite;
+}
+
+.loading-spinner--large {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+}
+
+button.is-loading,
+.ghost-button.is-loading {
+  gap: 8px;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .explorer-table th {

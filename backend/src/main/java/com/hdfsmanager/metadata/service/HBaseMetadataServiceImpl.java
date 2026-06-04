@@ -6,7 +6,7 @@ import com.hdfsmanager.common.error.HBaseOperationException;
 import com.hdfsmanager.config.HBaseProperties;
 import com.hdfsmanager.metadata.HBaseRowKeys;
 import com.hdfsmanager.metadata.HBaseSchema;
-import com.hdfsmanager.metadata.dto.DirectoryAnalysisSnapshot;
+import com.hdfsmanager.metadata.dto.BenchmarkSnapshot;
 import com.hdfsmanager.metadata.dto.FileMetadataSnapshot;
 import com.hdfsmanager.metadata.dto.LogLevelSnapshot;
 import com.hdfsmanager.metadata.dto.MetadataHistoryEntry;
@@ -82,28 +82,6 @@ public class HBaseMetadataServiceImpl implements HBaseMetadataService {
     }
 
     @Override
-    public void saveDirectoryAnalysis(DirectoryAnalysisSnapshot snapshot) {
-        if (snapshot == null) {
-            return;
-        }
-        long timestamp = snapshot.getCapturedAt() != null
-                ? snapshot.getCapturedAt().toEpochMilli()
-                : System.currentTimeMillis();
-        Put put = new Put(HBaseRowKeys.buildRowKey(snapshot.getPath(), timestamp));
-        addColumn(put, HBaseSchema.CF_STAT, "path", snapshot.getPath());
-        addColumn(put, HBaseSchema.CF_STAT, "scannedFileCount", String.valueOf(snapshot.getScannedFileCount()));
-        addColumn(put, HBaseSchema.CF_STAT, "totalBlockCount", String.valueOf(snapshot.getTotalBlockCount()));
-        addColumn(put, HBaseSchema.CF_STAT, "totalBlockInstanceCount",
-                String.valueOf(snapshot.getTotalBlockInstanceCount()));
-        addColumn(put, HBaseSchema.CF_STAT, "truncated", String.valueOf(snapshot.isTruncated()));
-        addColumn(put, HBaseSchema.CF_STAT, "fileTypeStats", toJson(snapshot.getFileTypeStats()));
-        addColumn(put, HBaseSchema.CF_STAT, "fileSizeBucketStats", toJson(snapshot.getFileSizeBucketStats()));
-        addColumn(put, HBaseSchema.CF_STAT, "dataNodeBlockStats", toJson(snapshot.getDataNodeBlockStats()));
-        addColumn(put, HBaseSchema.CF_STAT, "capturedAt", Instant.ofEpochMilli(timestamp).toString());
-        executePut(HBaseSchema.directoryAnalysisTable(properties.getNamespace()), put);
-    }
-
-    @Override
     public void saveLogLevelStat(LogLevelSnapshot snapshot) {
         if (snapshot == null) {
             return;
@@ -123,18 +101,48 @@ public class HBaseMetadataServiceImpl implements HBaseMetadataService {
     }
 
     @Override
+    public void saveBenchmarkResult(BenchmarkSnapshot snapshot) {
+        if (snapshot == null) {
+            return;
+        }
+        long timestamp = snapshot.getCapturedAt() != null
+                ? snapshot.getCapturedAt().toEpochMilli()
+                : System.currentTimeMillis();
+        Put put = new Put(HBaseRowKeys.buildRowKey(snapshot.getInputPath(), timestamp));
+        addColumn(put, HBaseSchema.CF_INFO, "benchmarkId", snapshot.getBenchmarkId());
+        addColumn(put, HBaseSchema.CF_INFO, "inputPath", snapshot.getInputPath());
+        addColumn(put, HBaseSchema.CF_INFO, "outputPath", snapshot.getOutputPath());
+        addColumn(put, HBaseSchema.CF_INFO, "status", snapshot.getStatus());
+        addColumn(put, HBaseSchema.CF_INFO, "capturedAt", Instant.ofEpochMilli(timestamp).toString());
+        addColumn(put, HBaseSchema.CF_SINGLE, "singleDurationMs", String.valueOf(snapshot.getSingleMachineDurationMs()));
+        addColumn(put, HBaseSchema.CF_SINGLE, "singleLineCount", String.valueOf(snapshot.getSingleMachineLineCount()));
+        addColumn(put, HBaseSchema.CF_SINGLE, "singleLevelCounts", toJson(snapshot.getSingleMachineLevelCounts()));
+        addColumn(put, HBaseSchema.CF_SINGLE, "singleErrorMessage", snapshot.getSingleMachineErrorMessage());
+        addColumn(put, HBaseSchema.CF_SPARK, "sparkJobId", snapshot.getSparkJobId());
+        addColumn(put, HBaseSchema.CF_SPARK, "sparkYarnAppId", snapshot.getSparkYarnAppId());
+        addColumn(put, HBaseSchema.CF_SPARK, "sparkDurationMs", String.valueOf(snapshot.getSparkDurationMs()));
+        addColumn(put, HBaseSchema.CF_SPARK, "sparkStatus", snapshot.getSparkStatus());
+        addColumn(put, HBaseSchema.CF_SPARK, "sparkErrorMessage", snapshot.getSparkErrorMessage());
+        addColumn(put, HBaseSchema.CF_STAT, "speedup",
+                snapshot.getSpeedup() != null ? String.valueOf(snapshot.getSpeedup()) : "");
+        addColumn(put, HBaseSchema.CF_STAT, "fileSizeBytes", String.valueOf(snapshot.getFileSizeBytes()));
+        addColumn(put, HBaseSchema.CF_STAT, "analyzedBytes", String.valueOf(snapshot.getAnalyzedBytes()));
+        executePut(HBaseSchema.benchmarkResultTable(properties.getNamespace()), put);
+    }
+
+    @Override
     public List<MetadataHistoryEntry> queryFileMetadataHistory(String path, int limit) {
         return queryHistory(HBaseSchema.fileMetadataTable(properties.getNamespace()), path, limit);
     }
 
     @Override
-    public List<MetadataHistoryEntry> queryDirectoryAnalysisHistory(String path, int limit) {
-        return queryHistory(HBaseSchema.directoryAnalysisTable(properties.getNamespace()), path, limit);
+    public List<MetadataHistoryEntry> queryLogLevelHistory(String path, int limit) {
+        return queryHistory(HBaseSchema.logLevelStatTable(properties.getNamespace()), path, limit);
     }
 
     @Override
-    public List<MetadataHistoryEntry> queryLogLevelHistory(String path, int limit) {
-        return queryHistory(HBaseSchema.logLevelStatTable(properties.getNamespace()), path, limit);
+    public List<MetadataHistoryEntry> queryBenchmarkHistory(String path, int limit) {
+        return queryHistory(HBaseSchema.benchmarkResultTable(properties.getNamespace()), path, limit);
     }
 
     private List<MetadataHistoryEntry> queryHistory(TableName tableName, String path, int limit) {

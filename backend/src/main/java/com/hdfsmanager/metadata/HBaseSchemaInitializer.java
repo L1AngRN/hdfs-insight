@@ -39,10 +39,11 @@ public class HBaseSchemaInitializer implements ApplicationRunner {
             ensureNamespace(admin, properties.getNamespace());
             ensureTable(admin, HBaseSchema.fileMetadataTable(properties.getNamespace()),
                     new byte[][]{HBaseSchema.CF_INFO, HBaseSchema.CF_BLOCK});
-            ensureTable(admin, HBaseSchema.directoryAnalysisTable(properties.getNamespace()),
-                    new byte[][]{HBaseSchema.CF_STAT});
             ensureTable(admin, HBaseSchema.logLevelStatTable(properties.getNamespace()),
                     new byte[][]{HBaseSchema.CF_STAT});
+            ensureTable(admin, HBaseSchema.benchmarkResultTable(properties.getNamespace()),
+                    new byte[][]{HBaseSchema.CF_INFO, HBaseSchema.CF_SINGLE,
+                            HBaseSchema.CF_SPARK, HBaseSchema.CF_STAT});
         } catch (IOException exception) {
             LOG.warn("HBase schema initialization skipped: {}", exception.getMessage());
         }

@@ -7,7 +7,6 @@ import type {
 
 const ENDPOINTS: Record<HistoryCategory, string> = {
   file: '/metadata/history/file',
-  directory: '/metadata/history/directory',
   log: '/metadata/history/log',
 }
 

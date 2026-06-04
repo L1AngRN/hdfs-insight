@@ -23,12 +23,7 @@
 
           <details class="advanced-settings">
             <summary>高级设置</summary>
-            <div class="advanced-grid">
-              <label>
-                Spark 输出目录
-                <input v-model="outputPath" placeholder="/course/spark-output/benchmark" />
-                <span>Spark 统计结果写入 HDFS 的位置，演示时保持默认即可。</span>
-              </label>
+            <div class="advanced-grid advanced-grid--single">
               <label>
                 单机采样大小（MB）
                 <input v-model.number="singleMachineMaxMb" type="number" min="1" max="50" />
@@ -92,6 +87,10 @@
                   <dd>{{ result.distributed.yarnAppId ?? '—' }}</dd>
                 </div>
                 <div>
+                  <dt>输出目录</dt>
+                  <dd>{{ result.distributed.outputPath ?? '—' }}</dd>
+                </div>
+                <div>
                   <dt>状态</dt>
                   <dd>{{ result.distributed.status }}</dd>
                 </div>
@@ -135,7 +134,6 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const outputPath = ref('/course/spark-output/benchmark')
 const singleMachineMaxMb = ref(50)
 const result = ref<BenchmarkResponse | null>(null)
 const running = ref(false)
@@ -166,17 +164,12 @@ async function runBenchmark() {
     errorMessage.value = '请选择一个日志文件'
     return
   }
-  if (!outputPath.value.trim()) {
-    errorMessage.value = 'Spark 输出目录不能为空'
-    return
-  }
   running.value = true
   errorMessage.value = ''
   hint.value = '正在执行单机统计和 Spark 分布式统计，Spark 作业可能需要数分钟…'
   try {
     result.value = await runLogLevelBenchmark({
       inputPath: props.inputPath,
-      outputPath: normalizePath(outputPath.value),
       maxBytes: normalizeMaxBytes(singleMachineMaxMb.value),
       runSpark: true,
     })
@@ -187,12 +180,6 @@ async function runBenchmark() {
   } finally {
     running.value = false
   }
-}
-
-function normalizePath(value: string) {
-  const trimmed = value.trim() || '/'
-  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
-  return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
 }
 
 function normalizeMaxBytes(value: number) {
