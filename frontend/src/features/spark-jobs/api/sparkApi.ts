@@ -29,6 +29,17 @@ export async function getSparkJob(jobId: string): Promise<SparkJobResponse> {
   return body.data
 }
 
+export async function cancelSparkJob(jobId: string): Promise<SparkJobResponse> {
+  const response = await request.post<ApiResponse<SparkJobResponse>>(
+    `/spark/jobs/${encodeURIComponent(jobId)}/cancel`,
+  )
+  const body = response.data
+  if (!body.success || !body.data) {
+    throw new Error(body.message)
+  }
+  return body.data
+}
+
 export async function getSparkLogLevelResult(jobId: string): Promise<SparkLogLevelResult> {
   const response = await request.get<ApiResponse<SparkLogLevelResult>>(
     `/spark/jobs/${encodeURIComponent(jobId)}/log-level-result`,

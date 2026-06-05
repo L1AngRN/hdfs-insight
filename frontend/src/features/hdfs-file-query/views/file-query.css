@@ -468,6 +468,26 @@ dd {
   border-width: 3px;
 }
 
+.benchmark-running-panel {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+}
+
+.benchmark-running-panel h2 {
+  margin: 0 0 6px;
+  color: #172554;
+  font-size: 18px;
+}
+
+.benchmark-running-panel p {
+  margin: 0;
+  color: #475569;
+  line-height: 1.6;
+}
+
 button.is-loading,
 .ghost-button.is-loading {
   gap: 8px;

@@ -41,6 +41,14 @@ public class SparkProperties {
 
     private String yarnRestUrl = "http://localhost:8088";
 
+    private long jobTimeoutMs = 10L * 60L * 1000L;
+
+    private long processDestroyGraceMs = 5000L;
+
+    private boolean killYarnOnTimeout = true;
+
+    private int executorThreads = 2;
+
     @NotBlank
     private String submitMode = "local";
 
@@ -148,6 +156,38 @@ public class SparkProperties {
 
     public void setYarnRestUrl(String yarnRestUrl) {
         this.yarnRestUrl = yarnRestUrl;
+    }
+
+    public long getJobTimeoutMs() {
+        return jobTimeoutMs;
+    }
+
+    public void setJobTimeoutMs(long jobTimeoutMs) {
+        this.jobTimeoutMs = jobTimeoutMs;
+    }
+
+    public long getProcessDestroyGraceMs() {
+        return processDestroyGraceMs;
+    }
+
+    public void setProcessDestroyGraceMs(long processDestroyGraceMs) {
+        this.processDestroyGraceMs = processDestroyGraceMs;
+    }
+
+    public boolean isKillYarnOnTimeout() {
+        return killYarnOnTimeout;
+    }
+
+    public void setKillYarnOnTimeout(boolean killYarnOnTimeout) {
+        this.killYarnOnTimeout = killYarnOnTimeout;
+    }
+
+    public int getExecutorThreads() {
+        return executorThreads;
+    }
+
+    public void setExecutorThreads(int executorThreads) {
+        this.executorThreads = executorThreads;
     }
 
     public String getSubmitMode() {

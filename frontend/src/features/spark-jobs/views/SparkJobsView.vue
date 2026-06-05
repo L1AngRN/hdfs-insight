@@ -775,15 +775,15 @@ onBeforeUnmount(() => {
 }
 .log-block {
   margin-top: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
   border-radius: 10px;
   padding: 10px 14px;
-  background: #0f172a;
-  color: #f8fafc;
+  background: #f8fafc;
+  color: #334155;
 }
 .log-block summary {
   cursor: pointer;
-  color: #93c5fd;
+  color: #2563eb;
   font-weight: 900;
 }
 .log-block pre {

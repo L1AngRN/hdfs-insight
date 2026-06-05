@@ -10,5 +10,7 @@ public interface BenchmarkService {
 
     BenchmarkResponse runLogLevelBenchmark(BenchmarkRequest request);
 
+    BenchmarkResponse getBenchmark(String benchmarkId);
+
     List<MetadataHistoryEntry> queryBenchmarkHistory(String path, int limit);
 }

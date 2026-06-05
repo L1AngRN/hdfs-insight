@@ -52,7 +52,15 @@
     </section>
 
     <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
-    <p v-if="hint" class="notice notice--warn">{{ hint }}</p>
+
+    <section v-if="running" class="panel benchmark-running-panel">
+      <span class="loading-spinner loading-spinner--large" aria-hidden="true"></span>
+      <div>
+        <h2>正在执行性能对比</h2>
+        <p>单机统计与 Spark 分布式统计正在运行，Spark 作业可能需要数分钟。</p>
+      </div>
+    </section>
+    <p v-else-if="hint" class="notice notice--warn">{{ hint }}</p>
 
     <section v-if="selectedLogPath" class="panel">
       <div class="panel-heading">
@@ -186,7 +194,7 @@ import { useRoute } from 'vue-router'
 import type { EChartsOption } from 'echarts'
 import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
 import HdfsPathPicker from '@/shared/components/hdfs/HdfsPathPicker.vue'
-import { getBenchmarkHistory, runLogLevelBenchmark } from '@/features/benchmark/api/benchmarkApi'
+import { getBenchmark, getBenchmarkHistory, runLogLevelBenchmark } from '@/features/benchmark/api/benchmarkApi'
 import type { BenchmarkResponse } from '@/features/benchmark/types/benchmark'
 import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
 import { getErrorMessage } from '@/shared/api/request'
@@ -207,6 +215,7 @@ const errorMessage = ref('')
 const hint = ref('')
 
 let historyTimer: number | null = null
+let benchmarkTimer: number | null = null
 
 const singleLevels = computed<Array<[string, number]>>(() => {
   if (!result.value) return []
@@ -241,6 +250,8 @@ const durationChartOption = computed<EChartsOption>(() => {
 })
 
 function resetResult() {
+  stopBenchmarkPolling()
+  running.value = false
   result.value = null
   selectedHistoryRowKey.value = null
   errorMessage.value = ''
@@ -251,6 +262,7 @@ async function runBenchmark() {
     errorMessage.value = '请先选择一个日志文件'
     return
   }
+  stopBenchmarkPolling()
   running.value = true
   selectedHistoryRowKey.value = null
   errorMessage.value = ''
@@ -261,13 +273,18 @@ async function runBenchmark() {
       maxBytes: normalizeMaxBytes(singleMachineMaxMb.value),
       runSpark: true,
     })
-    await loadHistory()
-    hint.value = `性能对比任务已提交${result.value.benchmarkId ? `：${shortJobId(result.value.benchmarkId)}` : ''}，刷新页面后可在历史记录中继续查看。`
+    void loadHistory()
+    if (result.value.benchmarkId && isBenchmarkRunning(result.value)) {
+      startBenchmarkPolling(result.value.benchmarkId)
+      hint.value = `性能对比任务已提交：${shortJobId(result.value.benchmarkId)}，页面会自动刷新结果。`
+    } else {
+      running.value = false
+      hint.value = ''
+    }
   } catch (error) {
+    running.value = false
     errorMessage.value = getErrorMessage(error)
     hint.value = ''
-  } finally {
-    running.value = false
   }
 }
 
@@ -290,7 +307,10 @@ async function loadHistory() {
     syncHistoryPolling()
   } catch (error) {
     history.value = []
-    historyError.value = getErrorMessage(error)
+    const message = getErrorMessage(error)
+    historyError.value = message.includes('timeout')
+      ? 'HBase 历史记录查询超时，已跳过历史加载；本次性能对比结果会继续在上方实时刷新。'
+      : message
     stopHistoryPolling()
   } finally {
     loadingHistory.value = false
@@ -390,6 +410,42 @@ function syncHistoryPolling() {
   }
 }
 
+function isBenchmarkRunning(value: BenchmarkResponse) {
+  const status = value.status ?? value.distributed?.status
+  return status === 'RUNNING' || status === 'PENDING'
+}
+
+function startBenchmarkPolling(benchmarkId: string) {
+  stopBenchmarkPolling()
+  benchmarkTimer = window.setInterval(() => {
+    void refreshBenchmark(benchmarkId)
+  }, 5000)
+  void refreshBenchmark(benchmarkId)
+}
+
+async function refreshBenchmark(benchmarkId: string) {
+  try {
+    const latest = await getBenchmark(benchmarkId)
+    result.value = latest
+    if (!isBenchmarkRunning(latest)) {
+      running.value = false
+      hint.value = latest.status === 'SUCCESS' ? '' : `性能对比结束：${latest.status ?? latest.distributed?.status ?? 'UNKNOWN'}`
+      stopBenchmarkPolling()
+      void loadHistory()
+    }
+  } catch (error) {
+    running.value = false
+    errorMessage.value = getErrorMessage(error)
+    stopBenchmarkPolling()
+  }
+}
+
+function stopBenchmarkPolling() {
+  if (benchmarkTimer === null) return
+  window.clearInterval(benchmarkTimer)
+  benchmarkTimer = null
+}
+
 function startHistoryPolling() {
   if (historyTimer !== null) return
   pollingHistory.value = true
@@ -478,6 +534,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopBenchmarkPolling()
   stopHistoryPolling()
 })
 </script>

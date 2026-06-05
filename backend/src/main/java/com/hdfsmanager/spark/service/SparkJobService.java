@@ -14,6 +14,8 @@ public interface SparkJobService {
 
     SparkJobResponse getJob(String jobId);
 
+    SparkJobResponse cancelJob(String jobId);
+
     SparkLogLevelResultResponse getLogLevelResult(String jobId);
 
     List<SparkJobResponse> listJobs();

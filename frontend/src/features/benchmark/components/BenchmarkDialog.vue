@@ -33,7 +33,15 @@
           </details>
 
           <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
-          <p v-if="hint" class="notice notice--warn">{{ hint }}</p>
+
+          <section v-if="running" class="panel benchmark-running-panel">
+            <span class="loading-spinner loading-spinner--large" aria-hidden="true"></span>
+            <div>
+              <h2>正在执行性能对比</h2>
+              <p>单机统计与 Spark 分布式统计正在运行，Spark 作业可能需要数分钟。</p>
+            </div>
+          </section>
+          <p v-else-if="hint" class="notice notice--warn">{{ hint }}</p>
 
           <div v-if="result" class="summary-grid benchmark-dialog__summary">
             <article class="metric-card">
@@ -120,8 +128,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { runLogLevelBenchmark } from '@/features/benchmark/api/benchmarkApi'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { getBenchmark, runLogLevelBenchmark } from '@/features/benchmark/api/benchmarkApi'
 import type { BenchmarkResponse } from '@/features/benchmark/types/benchmark'
 import { getErrorMessage } from '@/shared/api/request'
 
@@ -140,6 +148,8 @@ const running = ref(false)
 const errorMessage = ref('')
 const hint = ref('')
 
+let benchmarkTimer: number | null = null
+
 const singleLevels = computed<Array<[string, number]>>(() => {
   if (!result.value) return []
   return Object.entries(result.value.singleMachine.levelCounts).sort((a, b) => b[1] - a[1])
@@ -153,6 +163,8 @@ const maxLevelCount = computed(() => {
 watch(
   () => props.inputPath,
   () => {
+    stopBenchmarkPolling()
+    running.value = false
     result.value = null
     errorMessage.value = ''
     hint.value = ''
@@ -164,6 +176,7 @@ async function runBenchmark() {
     errorMessage.value = '请选择一个日志文件'
     return
   }
+  stopBenchmarkPolling()
   running.value = true
   errorMessage.value = ''
   hint.value = '正在执行单机统计和 Spark 分布式统计，Spark 作业可能需要数分钟…'
@@ -173,13 +186,53 @@ async function runBenchmark() {
       maxBytes: normalizeMaxBytes(singleMachineMaxMb.value),
       runSpark: true,
     })
-    hint.value = ''
+    if (result.value.benchmarkId && isBenchmarkRunning(result.value)) {
+      startBenchmarkPolling(result.value.benchmarkId)
+      hint.value = `性能对比任务已提交：${shortJobId(result.value.benchmarkId)}，正在自动刷新结果。`
+    } else {
+      running.value = false
+      hint.value = ''
+    }
   } catch (error) {
+    running.value = false
     errorMessage.value = getErrorMessage(error)
     hint.value = ''
-  } finally {
-    running.value = false
   }
+}
+
+function isBenchmarkRunning(value: BenchmarkResponse) {
+  const status = value.status ?? value.distributed?.status
+  return status === 'RUNNING' || status === 'PENDING'
+}
+
+function startBenchmarkPolling(benchmarkId: string) {
+  stopBenchmarkPolling()
+  benchmarkTimer = window.setInterval(() => {
+    void refreshBenchmark(benchmarkId)
+  }, 5000)
+  void refreshBenchmark(benchmarkId)
+}
+
+async function refreshBenchmark(benchmarkId: string) {
+  try {
+    const latest = await getBenchmark(benchmarkId)
+    result.value = latest
+    if (!isBenchmarkRunning(latest)) {
+      running.value = false
+      hint.value = latest.status === 'SUCCESS' ? '' : `性能对比结束：${latest.status ?? latest.distributed?.status ?? 'UNKNOWN'}`
+      stopBenchmarkPolling()
+    }
+  } catch (error) {
+    running.value = false
+    errorMessage.value = getErrorMessage(error)
+    stopBenchmarkPolling()
+  }
+}
+
+function stopBenchmarkPolling() {
+  if (benchmarkTimer === null) return
+  window.clearInterval(benchmarkTimer)
+  benchmarkTimer = null
 }
 
 function normalizeMaxBytes(value: number) {
@@ -204,6 +257,10 @@ function formatDuration(ms: number) {
 function shortJobId(value: string) {
   return value.length > 12 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value
 }
+
+onBeforeUnmount(() => {
+  stopBenchmarkPolling()
+})
 </script>
 
 <style scoped src="@/features/hdfs-file-query/views/file-query.css"></style>

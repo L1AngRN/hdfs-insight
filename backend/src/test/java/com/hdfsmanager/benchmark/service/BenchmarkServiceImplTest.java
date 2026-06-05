@@ -83,13 +83,13 @@ class BenchmarkServiceImplTest {
 
         assertThat(logAnalysisService.calls.get()).isEqualTo(1);
         assertThat(sparkJobService.submittedRequest.get()).isNotNull();
-        assertThat(metadataService.savedBenchmarks).hasSize(3);
-        assertThat(metadataService.savedBenchmarks.get(1).getBenchmarkId()).isEqualTo(submitted.getBenchmarkId());
-        assertThat(metadataService.savedBenchmarks.get(1).getStatus()).isEqualTo("RUNNING");
-        assertThat(metadataService.savedBenchmarks.get(1).getSparkJobId()).isEqualTo("job-1");
+        assertThat(metadataService.savedBenchmarks).hasSize(4);
         assertThat(metadataService.savedBenchmarks.get(2).getBenchmarkId()).isEqualTo(submitted.getBenchmarkId());
-        assertThat(metadataService.savedBenchmarks.get(2).getStatus()).isEqualTo("SUCCESS");
-        assertThat(metadataService.savedBenchmarks.get(2).getCapturedAt()).isEqualTo(submitted.getCapturedAt());
+        assertThat(metadataService.savedBenchmarks.get(2).getStatus()).isEqualTo("RUNNING");
+        assertThat(metadataService.savedBenchmarks.get(2).getSparkJobId()).isEqualTo("job-1");
+        assertThat(metadataService.savedBenchmarks.get(3).getBenchmarkId()).isEqualTo(submitted.getBenchmarkId());
+        assertThat(metadataService.savedBenchmarks.get(3).getStatus()).isEqualTo("SUCCESS");
+        assertThat(metadataService.savedBenchmarks.get(3).getCapturedAt()).isEqualTo(submitted.getCapturedAt());
     }
 
     @Test
@@ -240,6 +240,7 @@ class BenchmarkServiceImplTest {
         assertThat(snapshot.getStatus()).isEqualTo("TIMEOUT");
         assertThat(snapshot.getSparkStatus()).isEqualTo("TIMEOUT");
         assertThat(snapshot.getSparkErrorMessage()).contains("did not complete within");
+        assertThat(sparkJobService.cancelledJobId.get()).isEqualTo("job-running");
     }
 
     @Test
@@ -330,6 +331,8 @@ class BenchmarkServiceImplTest {
 
     private static final class AlwaysRunningSparkJobService implements SparkJobService {
 
+        private final AtomicReference<String> cancelledJobId = new AtomicReference<>();
+
         @Override
         public boolean isEnabled() {
             return true;
@@ -348,6 +351,15 @@ class BenchmarkServiceImplTest {
             return new SparkJobResponse(jobId, "application_running", SparkJobStatus.RUNNING,
                     "/course/logs/HDFS-2026.log", "/course/spark-output/benchmark/HDFS-2026-20260604-141845",
                     now, now, null, 0L, null, null, null);
+        }
+
+        @Override
+        public SparkJobResponse cancelJob(String jobId) {
+            cancelledJobId.set(jobId);
+            Instant now = Instant.now();
+            return new SparkJobResponse(jobId, "application_running", SparkJobStatus.CANCELLED,
+                    "/course/logs/HDFS-2026.log", "/course/spark-output/benchmark/HDFS-2026-20260604-141845",
+                    now, now, now, 1L, null, null, "Spark job cancellation requested");
         }
 
         @Override
@@ -379,6 +391,11 @@ class BenchmarkServiceImplTest {
         @Override
         public SparkJobResponse getJob(String jobId) {
             return response(SparkJobStatus.SUCCESS);
+        }
+
+        @Override
+        public SparkJobResponse cancelJob(String jobId) {
+            return response(SparkJobStatus.CANCELLED);
         }
 
         @Override

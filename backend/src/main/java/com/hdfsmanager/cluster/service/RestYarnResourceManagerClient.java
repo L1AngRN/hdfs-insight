@@ -4,11 +4,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.hdfsmanager.common.error.YarnOperationException;
 import com.hdfsmanager.config.YarnProperties;
 import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.Map;
 
 @Component
 public class RestYarnResourceManagerClient implements YarnResourceManagerClient {
@@ -31,6 +36,31 @@ public class RestYarnResourceManagerClient implements YarnResourceManagerClient 
             return restTemplate.getForObject(endpoint, JsonNode.class);
         } catch (RestClientException exception) {
             throw new YarnOperationException("Unable to connect to YARN ResourceManager " + properties.getResourceManagerRestUrl(), exception);
+        }
+    }
+
+    @Override
+    public JsonNode getApplication(String applicationId) {
+        String endpoint = normalizeBaseUrl(properties.getResourceManagerRestUrl())
+                + "/ws/v1/cluster/apps/" + applicationId;
+        try {
+            return restTemplate.getForObject(endpoint, JsonNode.class);
+        } catch (RestClientException exception) {
+            throw new YarnOperationException("Unable to query YARN application " + applicationId, exception);
+        }
+    }
+
+    @Override
+    public void killApplication(String applicationId) {
+        String endpoint = normalizeBaseUrl(properties.getResourceManagerRestUrl())
+                + "/ws/v1/cluster/apps/" + applicationId + "/state";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        HttpEntity<Map<String, String>> entity = new HttpEntity<>(Collections.singletonMap("state", "KILLED"), headers);
+        try {
+            restTemplate.put(endpoint, entity);
+        } catch (RestClientException exception) {
+            throw new YarnOperationException("Unable to kill YARN application " + applicationId, exception);
         }
     }
 

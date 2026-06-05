@@ -1,4 +1,4 @@
-export type SparkJobStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED'
+export type SparkJobStatus = 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'TIMEOUT' | 'CANCELLED'
 
 export interface SparkJobRequest {
   inputPath: string
@@ -17,7 +17,14 @@ export interface SparkJobResponse {
   startedAt?: string | null
   finishedAt?: string | null
   durationMs: number
+  elapsedMs?: number
+  lastUpdatedAt?: string | null
+  lastLogAt?: string | null
   errorMessage?: string | null
+  diagnosticMessage?: string | null
+  yarnState?: string | null
+  yarnFinalStatus?: string | null
+  trackingUrl?: string | null
   stdoutTail?: string | null
   stderrTail?: string | null
 }

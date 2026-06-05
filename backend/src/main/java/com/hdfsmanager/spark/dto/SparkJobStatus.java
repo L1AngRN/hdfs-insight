@@ -4,5 +4,7 @@ public enum SparkJobStatus {
     PENDING,
     RUNNING,
     SUCCESS,
-    FAILED
+    FAILED,
+    TIMEOUT,
+    CANCELLED
 }

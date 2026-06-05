@@ -72,11 +72,20 @@
             <td>{{ job.yarnAppId ?? '—' }}</td>
             <td class="path-cell">{{ job.inputPath }}</td>
             <td class="path-cell">{{ job.outputPath }}</td>
-            <td>{{ formatDuration(job.durationMs) }}</td>
+            <td>{{ formatDuration(displayDuration(job)) }}</td>
             <td>{{ formatInstant(job.submittedAt) }}</td>
             <td class="actions-cell">
               <button type="button" class="mini-button" @click="selectJob(job.jobId)">
                 详情
+              </button>
+              <button
+                v-if="isJobActive(job)"
+                type="button"
+                class="mini-button mini-button--danger"
+                :disabled="cancelingJobId === job.jobId"
+                @click="cancelJob(job.jobId)"
+              >
+                {{ cancelingJobId === job.jobId ? '取消中…' : '取消' }}
               </button>
             </td>
           </tr>
@@ -121,9 +130,28 @@
       </div>
       <div>
         <dt>耗时</dt>
-        <dd>{{ formatDuration(selectedJob.durationMs) }}</dd>
+        <dd>{{ formatDuration(displayDuration(selectedJob)) }}</dd>
+      </div>
+      <div v-if="selectedJob.lastUpdatedAt">
+        <dt>最后更新</dt>
+        <dd>{{ formatInstant(selectedJob.lastUpdatedAt) }}</dd>
+      </div>
+      <div v-if="selectedJob.lastLogAt">
+        <dt>最后日志</dt>
+        <dd>{{ formatInstant(selectedJob.lastLogAt) }}</dd>
+      </div>
+      <div v-if="selectedJob.yarnState">
+        <dt>YARN 状态</dt>
+        <dd>{{ selectedJob.yarnState }}{{ selectedJob.yarnFinalStatus ? ` / ${selectedJob.yarnFinalStatus}` : '' }}</dd>
+      </div>
+      <div v-if="selectedJob.trackingUrl">
+        <dt>Tracking URL</dt>
+        <dd><a :href="selectedJob.trackingUrl" target="_blank" rel="noreferrer">{{ selectedJob.trackingUrl }}</a></dd>
       </div>
     </dl>
+    <p v-if="selectedJob.diagnosticMessage" class="notice notice--warning">
+      {{ selectedJob.diagnosticMessage }}
+    </p>
     <p v-if="selectedJob.errorMessage" class="notice notice--error">
       {{ selectedJob.errorMessage }}
     </p>
@@ -149,10 +177,6 @@
       <span v-else>当前选中作业结果</span>
     </div>
 
-    <div class="analysis-explain">
-      <strong>这个 Spark 作业分析的是：</strong>
-      <span>整份日志各级别总数、日志行时间戳识别情况、按日志事件时间分桶后的级别变化趋势。</span>
-    </div>
 
     <div v-if="resultError" class="notice notice--error result-error">
       <span>{{ resultError }}</span>
@@ -160,6 +184,12 @@
     </div>
     <div v-else-if="selectedJob.status === 'FAILED'" class="empty-state">
       作业执行失败，请查看作业详情中的错误信息。
+    </div>
+    <div v-else-if="selectedJob.status === 'TIMEOUT'" class="empty-state">
+      作业执行超时，后端已尝试停止 spark-submit/YARN 应用，请查看作业详情中的诊断信息。
+    </div>
+    <div v-else-if="selectedJob.status === 'CANCELLED'" class="empty-state">
+      作业已取消，不会读取 Spark 输出结果。
     </div>
     <div v-else-if="selectedJob.status !== 'SUCCESS'" class="empty-state">
       作业未完成，暂不读取结果。Spark 作业成功后会展示日志事件时间折线图。
@@ -219,6 +249,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { EChartsOption } from 'echarts'
 import {
+  cancelSparkJob,
   getSparkJob,
   getSparkLogLevelResult,
   listSparkJobs,
@@ -254,6 +285,7 @@ const resultError = ref('')
 const logLevelResult = ref<SparkLogLevelResult | null>(null)
 const loadedResultJobId = ref<string | null>(null)
 const attemptedResultJobId = ref<string | null>(null)
+const cancelingJobId = ref<string | null>(null)
 
 const selectedJob = computed(
   () => jobs.value.find((item) => item.jobId === selectedJobId.value) ?? null,
@@ -380,6 +412,31 @@ function selectJob(jobId: string) {
   selectedJobId.value = jobId
   resetResult()
   void refreshJobs()
+}
+
+async function cancelJob(jobId: string) {
+  cancelingJobId.value = jobId
+  errorMessage.value = ''
+  try {
+    const cancelled = await cancelSparkJob(jobId)
+    const idx = jobs.value.findIndex((item) => item.jobId === cancelled.jobId)
+    if (idx >= 0) jobs.value[idx] = cancelled
+    else jobs.value.unshift(cancelled)
+    selectedJobId.value = cancelled.jobId
+    resetResult()
+  } catch (error) {
+    errorMessage.value = getErrorMessage(error)
+  } finally {
+    cancelingJobId.value = null
+  }
+}
+
+function isJobActive(job: SparkJobResponse) {
+  return job.status === 'PENDING' || job.status === 'RUNNING'
+}
+
+function displayDuration(job: SparkJobResponse) {
+  return job.durationMs || job.elapsedMs || 0
 }
 
 function resetResult() {
@@ -540,9 +597,14 @@ onBeforeUnmount(() => {
   background: #dcfce7;
   color: #166534;
 }
-.status-pill[data-status='FAILED'] {
+.status-pill[data-status='FAILED'],
+.status-pill[data-status='TIMEOUT'] {
   background: #fee2e2;
   color: #991b1b;
+}
+.status-pill[data-status='CANCELLED'] {
+  background: #e2e8f0;
+  color: #475569;
 }
 .status-pill[data-status='RUNNING'] {
   background: #dbeafe;
@@ -552,17 +614,22 @@ onBeforeUnmount(() => {
   background: #fef3c7;
   color: #92400e;
 }
+.mini-button--danger {
+  color: #991b1b;
+  border-color: #fecaca;
+  background: #fff1f2;
+}
 .log-block {
   margin-top: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #cbd5e1;
   border-radius: 10px;
   padding: 10px 14px;
-  background: #0f172a;
-  color: #f8fafc;
+  background: #f8fafc;
+  color: #334155;
 }
 .log-block summary {
   cursor: pointer;
-  color: #93c5fd;
+  color: #2563eb;
   font-weight: 900;
 }
 .log-block pre {

@@ -41,6 +41,12 @@ public class SparkJobController {
         return ApiResponse.ok(sparkJobService.getJob(jobId));
     }
 
+    @PostMapping("/{jobId}/cancel")
+    @Operation(summary = "Cancel a running Spark job submitted via this backend")
+    public ApiResponse<SparkJobResponse> cancelJob(@PathVariable String jobId) {
+        return ApiResponse.ok(sparkJobService.cancelJob(jobId));
+    }
+
     @GetMapping("/{jobId}/log-level-result")
     @Operation(summary = "Read a completed Spark log level analysis JSON result from HDFS")
     public ApiResponse<SparkLogLevelResultResponse> getLogLevelResult(@PathVariable String jobId) {

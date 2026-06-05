@@ -14,6 +14,11 @@ import com.hdfsmanager.spark.dto.SparkJobRequest;
 import com.hdfsmanager.spark.dto.SparkJobResponse;
 import com.hdfsmanager.spark.dto.SparkJobStatus;
 import com.hdfsmanager.spark.service.SparkJobService;
+import org.apache.hadoop.fs.FSDataInputStream;
+import org.apache.hadoop.fs.FSDataOutputStream;
+import org.apache.hadoop.fs.FileStatus;
+import org.apache.hadoop.fs.FileSystem;
+import org.apache.hadoop.fs.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,13 +26,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.PreDestroy;
-
-import org.apache.hadoop.fs.FSDataInputStream;
-import org.apache.hadoop.fs.FSDataOutputStream;
-import org.apache.hadoop.fs.FileStatus;
-import org.apache.hadoop.fs.FileSystem;
-import org.apache.hadoop.fs.Path;
-
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -42,8 +40,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Service
 public class BenchmarkServiceImpl implements BenchmarkService {
@@ -53,6 +56,7 @@ public class BenchmarkServiceImpl implements BenchmarkService {
     private static final long DEFAULT_POLL_TIMEOUT_MS = 10L * 60L * 1000L;
     private static final long DEFAULT_SAMPLE_BYTES = 5L * 1024L * 1024L;
     private static final long MAX_SAMPLE_BYTES = 50L * 1024L * 1024L;
+    private static final long HISTORY_QUERY_TIMEOUT_MS = 3000L;
     private static final String BENCHMARK_OUTPUT_BASE_DIR = "/course/spark-output/benchmark";
     private static final DateTimeFormatter OUTPUT_SUFFIX_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
             .withZone(ZoneOffset.UTC);
@@ -64,6 +68,7 @@ public class BenchmarkServiceImpl implements BenchmarkService {
     private final ExecutorService executorService;
     private final long pollIntervalMs;
     private final long pollTimeoutMs;
+    private final Map<String, BenchmarkResponse> benchmarks = new ConcurrentHashMap<>();
 
     @Autowired
     public BenchmarkServiceImpl(LogAnalysisService logAnalysisService,
@@ -140,9 +145,21 @@ public class BenchmarkServiceImpl implements BenchmarkService {
                 new BenchmarkResponse.SingleMachineResult(0L, 0L, new LinkedHashMap<>(), null),
                 new BenchmarkResponse.DistributedResult(null, null, outputPath, 0L, "RUNNING", null),
                 null, capturedAt);
-        persistBenchmark(response);
+        updateBenchmark(response);
         executorService.submit(() -> runBenchmarkInBackground(benchmarkId, inputPath, outputPath, request.getMaxBytes(),
                 request.getRunSpark() == null || request.getRunSpark(), capturedAt));
+        return response;
+    }
+
+    @Override
+    public BenchmarkResponse getBenchmark(String benchmarkId) {
+        if (benchmarkId == null || benchmarkId.trim().isEmpty()) {
+            throw new HdfsOperationException("Benchmark id must not be empty");
+        }
+        BenchmarkResponse response = benchmarks.get(benchmarkId);
+        if (response == null) {
+            throw new HdfsOperationException("Benchmark does not exist: " + benchmarkId);
+        }
         return response;
     }
 
@@ -152,7 +169,23 @@ public class BenchmarkServiceImpl implements BenchmarkService {
         if (metadataService == null || !metadataService.isEnabled()) {
             return Collections.emptyList();
         }
-        return normalizeTimedOutRunningHistory(metadataService.queryBenchmarkHistory(path, limit));
+        CompletableFuture<List<MetadataHistoryEntry>> query = CompletableFuture.supplyAsync(
+                () -> metadataService.queryBenchmarkHistory(path, limit));
+        try {
+            return normalizeTimedOutRunningHistory(query.get(HISTORY_QUERY_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } catch (TimeoutException exception) {
+            query.cancel(true);
+            LOG.warn("Benchmark history query timed out after {} ms; returning empty history. Check HBase availability/configuration.",
+                    HISTORY_QUERY_TIMEOUT_MS);
+            return Collections.emptyList();
+        } catch (ExecutionException exception) {
+            LOG.warn("Benchmark history query failed; returning empty history: {}", exception.getCause().getMessage());
+            return Collections.emptyList();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            LOG.warn("Benchmark history query interrupted; returning empty history");
+            return Collections.emptyList();
+        }
     }
 
     private List<MetadataHistoryEntry> normalizeTimedOutRunningHistory(List<MetadataHistoryEntry> history) {
@@ -239,25 +272,50 @@ public class BenchmarkServiceImpl implements BenchmarkService {
                     exception.getMessage());
         }
 
-        BenchmarkResponse.DistributedResult running = new BenchmarkResponse.DistributedResult(submitted.getJobId(),
-                submitted.getYarnAppId(), submitted.getOutputPath(), submitted.getDurationMs(),
-                submitted.getStatus().name(), submitted.getErrorMessage());
-        persistBenchmark(new BenchmarkResponse(benchmarkId, "RUNNING", inputPath,
+        BenchmarkResponse.DistributedResult running = toDistributedResult(submitted);
+        updateBenchmark(new BenchmarkResponse(benchmarkId, "RUNNING", inputPath,
                 sample.fileSizeBytes, sample.analyzedBytes, singleMachine, running, null, capturedAt));
 
         SparkJobResponse latest = waitForCompletion(sparkJobService, submitted.getJobId());
         if (latest.getStatus() == SparkJobStatus.PENDING || latest.getStatus() == SparkJobStatus.RUNNING) {
             String message = "Spark job did not complete within " + (pollTimeoutMs / 1000) + " seconds";
-            return new BenchmarkResponse.DistributedResult(latest.getJobId(), latest.getYarnAppId(),
-                    latest.getOutputPath(), latest.getDurationMs(), "TIMEOUT", message);
+            SparkJobResponse cancelled = cancelTimedOutSparkJob(sparkJobService, latest.getJobId());
+            String yarnAppId = cancelled != null && cancelled.getYarnAppId() != null
+                    ? cancelled.getYarnAppId() : latest.getYarnAppId();
+            long durationMs = cancelled != null && cancelled.getDurationMs() > 0
+                    ? cancelled.getDurationMs() : latest.getElapsedMs();
+            String detail = cancelled != null && cancelled.getDiagnosticMessage() != null
+                    ? message + "; " + cancelled.getDiagnosticMessage() : message;
+            return new BenchmarkResponse.DistributedResult(latest.getJobId(), yarnAppId,
+                    latest.getOutputPath(), durationMs, "TIMEOUT", detail);
         }
-        return new BenchmarkResponse.DistributedResult(latest.getJobId(), latest.getYarnAppId(),
-                latest.getOutputPath(), latest.getDurationMs(), latest.getStatus().name(), latest.getErrorMessage());
+        return toDistributedResult(latest);
+    }
+
+    private BenchmarkResponse.DistributedResult toDistributedResult(SparkJobResponse response) {
+        String message = response.getErrorMessage() != null ? response.getErrorMessage() : response.getDiagnosticMessage();
+        long durationMs = response.getDurationMs() > 0 ? response.getDurationMs() : response.getElapsedMs();
+        return new BenchmarkResponse.DistributedResult(response.getJobId(), response.getYarnAppId(),
+                response.getOutputPath(), durationMs, response.getStatus().name(), message);
+    }
+
+    private SparkJobResponse cancelTimedOutSparkJob(SparkJobService service, String jobId) {
+        try {
+            return service.cancelJob(jobId);
+        } catch (RuntimeException exception) {
+            LOG.warn("Failed to cancel timed out Spark job {}: {}", jobId, exception.getMessage());
+            return null;
+        }
     }
 
     private void runBenchmarkInBackground(String benchmarkId, String inputPath, String outputPath, Long maxBytes,
                                           boolean runSpark, Instant capturedAt) {
         BenchmarkResponse.SingleMachineResult singleMachine = runSingleMachine(inputPath, maxBytes);
+        BenchmarkResponse current = benchmarks.get(benchmarkId);
+        if (current != null) {
+            updateBenchmark(new BenchmarkResponse(benchmarkId, "RUNNING", inputPath, current.getFileSizeBytes(),
+                    current.getAnalyzedBytes(), singleMachine, current.getDistributed(), null, capturedAt));
+        }
         BenchmarkResponse.DistributedResult distributed = null;
         BenchmarkSample sample = null;
         if (runSpark) {
@@ -284,7 +342,7 @@ public class BenchmarkServiceImpl implements BenchmarkService {
                 : singleMachine.getErrorMessage() == null ? "SUCCESS" : "FAILED";
         BenchmarkResponse completed = new BenchmarkResponse(benchmarkId, status, inputPath, fileSize, analyzedBytes,
                 singleMachine, distributed, speedup, capturedAt);
-        persistBenchmark(completed);
+        updateBenchmark(completed);
     }
 
     private BenchmarkSample createBenchmarkSample(String inputPath, String outputPath, Long maxBytes) {
@@ -365,6 +423,11 @@ public class BenchmarkServiceImpl implements BenchmarkService {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private void updateBenchmark(BenchmarkResponse response) {
+        benchmarks.put(response.getBenchmarkId(), response);
+        persistBenchmark(response);
     }
 
     private void persistBenchmark(BenchmarkResponse response) {

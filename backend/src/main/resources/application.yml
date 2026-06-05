@@ -43,11 +43,15 @@ spark:
   job-jar: ${SPARK_JOB_JAR:/home/hadoop/spark-jobs/hdfs-analysis-spark-1.0.0.jar}
   log-level-job-class: com.hdfsmanager.spark.LogLevelAnalysisJob
   default-output-dir: ${SPARK_DEFAULT_OUTPUT_DIR:/course/spark-output/loglevel}
-  num-executors: ${SPARK_NUM_EXECUTORS:2}
-  executor-memory: ${SPARK_EXECUTOR_MEMORY:1g}
+  num-executors: ${SPARK_NUM_EXECUTORS:1}
+  executor-memory: ${SPARK_EXECUTOR_MEMORY:512m}
   executor-cores: ${SPARK_EXECUTOR_CORES:1}
   driver-memory: ${SPARK_DRIVER_MEMORY:512m}
   yarn-rest-url: ${SPARK_YARN_REST_URL:${YARN_RM_REST_URL:http://master:8088}}
+  job-timeout-ms: ${SPARK_JOB_TIMEOUT_MS:600000}
+  process-destroy-grace-ms: ${SPARK_PROCESS_DESTROY_GRACE_MS:5000}
+  kill-yarn-on-timeout: ${SPARK_KILL_YARN_ON_TIMEOUT:true}
+  executor-threads: ${SPARK_EXECUTOR_THREADS:1}
   remote:
     host: ${SPARK_REMOTE_HOST:master}
     port: ${SPARK_REMOTE_PORT:22}

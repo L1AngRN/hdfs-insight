@@ -4,9 +4,11 @@ import com.hdfsmanager.benchmark.dto.BenchmarkRequest;
 import com.hdfsmanager.benchmark.dto.BenchmarkResponse;
 import com.hdfsmanager.benchmark.service.BenchmarkService;
 import com.hdfsmanager.common.api.ApiResponse;
+import com.hdfsmanager.metadata.dto.MetadataHistoryEntry;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,7 +16,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import com.hdfsmanager.metadata.dto.MetadataHistoryEntry;
 
 @RestController
 @RequestMapping("/benchmark")
@@ -31,6 +32,12 @@ public class BenchmarkController {
     @Operation(summary = "Run a log level analysis benchmark on single-machine and Spark on YARN")
     public ApiResponse<BenchmarkResponse> runLogLevelBenchmark(@RequestBody BenchmarkRequest request) {
         return ApiResponse.ok(benchmarkService.runLogLevelBenchmark(request));
+    }
+
+    @GetMapping("/{benchmarkId}")
+    @Operation(summary = "Get a live benchmark result submitted via this backend")
+    public ApiResponse<BenchmarkResponse> getBenchmark(@PathVariable String benchmarkId) {
+        return ApiResponse.ok(benchmarkService.getBenchmark(benchmarkId));
     }
 
     @GetMapping("/history")
