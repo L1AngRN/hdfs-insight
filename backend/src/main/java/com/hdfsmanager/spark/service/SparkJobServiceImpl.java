@@ -395,6 +395,13 @@ public class SparkJobServiceImpl implements SparkJobService {
         command.add(String.valueOf(sparkProperties.getExecutorCores()));
         command.add("--driver-memory");
         command.add(sparkProperties.getDriverMemory());
+        addSparkConf(command, "spark.executor.memoryOverhead", sparkProperties.getExecutorMemoryOverhead());
+        addSparkConf(command, "spark.driver.memoryOverhead", sparkProperties.getDriverMemoryOverhead());
+        addSparkConf(command, "spark.yarn.maxAppAttempts", String.valueOf(Math.max(1, sparkProperties.getYarnMaxAppAttempts())));
+        addSparkConf(command, "spark.dynamicAllocation.enabled", "false");
+        if (hasText(sparkProperties.getYarnArchive())) {
+            addSparkConf(command, "spark.yarn.archive", sparkProperties.getYarnArchive().trim());
+        }
         command.add("--name");
         command.add("HdfsLogLevelAnalysisJob-" + record.jobId);
         command.add(sparkProperties.getJobJar());
@@ -412,6 +419,18 @@ public class SparkJobServiceImpl implements SparkJobService {
             }
         }
         return command;
+    }
+
+    private void addSparkConf(List<String> command, String key, String value) {
+        if (!hasText(value)) {
+            return;
+        }
+        command.add("--conf");
+        command.add(key + "=" + value.trim());
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     private List<String> buildSshCommand(List<String> sparkCommand) {

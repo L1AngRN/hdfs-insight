@@ -39,6 +39,14 @@ public class SparkProperties {
 
     private String driverMemory = "1g";
 
+    private String executorMemoryOverhead = "128m";
+
+    private String driverMemoryOverhead = "128m";
+
+    private int yarnMaxAppAttempts = 1;
+
+    private String yarnArchive;
+
     private String yarnRestUrl = "http://localhost:8088";
 
     private long jobTimeoutMs = 10L * 60L * 1000L;
@@ -148,6 +156,38 @@ public class SparkProperties {
 
     public void setDriverMemory(String driverMemory) {
         this.driverMemory = driverMemory;
+    }
+
+    public String getExecutorMemoryOverhead() {
+        return executorMemoryOverhead;
+    }
+
+    public void setExecutorMemoryOverhead(String executorMemoryOverhead) {
+        this.executorMemoryOverhead = executorMemoryOverhead;
+    }
+
+    public String getDriverMemoryOverhead() {
+        return driverMemoryOverhead;
+    }
+
+    public void setDriverMemoryOverhead(String driverMemoryOverhead) {
+        this.driverMemoryOverhead = driverMemoryOverhead;
+    }
+
+    public int getYarnMaxAppAttempts() {
+        return yarnMaxAppAttempts;
+    }
+
+    public void setYarnMaxAppAttempts(int yarnMaxAppAttempts) {
+        this.yarnMaxAppAttempts = yarnMaxAppAttempts;
+    }
+
+    public String getYarnArchive() {
+        return yarnArchive;
+    }
+
+    public void setYarnArchive(String yarnArchive) {
+        this.yarnArchive = yarnArchive;
     }
 
     public String getYarnRestUrl() {

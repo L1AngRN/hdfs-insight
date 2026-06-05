@@ -47,6 +47,10 @@ spark:
   executor-memory: ${SPARK_EXECUTOR_MEMORY:512m}
   executor-cores: ${SPARK_EXECUTOR_CORES:1}
   driver-memory: ${SPARK_DRIVER_MEMORY:512m}
+  executor-memory-overhead: ${SPARK_EXECUTOR_MEMORY_OVERHEAD:128m}
+  driver-memory-overhead: ${SPARK_DRIVER_MEMORY_OVERHEAD:128m}
+  yarn-max-app-attempts: ${SPARK_YARN_MAX_APP_ATTEMPTS:1}
+  yarn-archive: ${SPARK_YARN_ARCHIVE:}
   yarn-rest-url: ${SPARK_YARN_REST_URL:${YARN_RM_REST_URL:http://master:8088}}
   job-timeout-ms: ${SPARK_JOB_TIMEOUT_MS:600000}
   process-destroy-grace-ms: ${SPARK_PROCESS_DESTROY_GRACE_MS:5000}
