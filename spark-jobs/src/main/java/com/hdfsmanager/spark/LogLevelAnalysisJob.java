@@ -1,16 +1,18 @@
 package com.hdfsmanager.spark;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.hadoop.conf.Configuration;
+import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FSDataOutputStream;
+import org.apache.hadoop.fs.FileStatus;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.spark.SparkConf;
-import org.apache.spark.api.java.JavaPairRDD;
-import org.apache.spark.api.java.JavaRDD;
 import org.apache.spark.api.java.JavaSparkContext;
-import scala.Tuple2;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Serializable;
 import java.io.Writer;
@@ -44,7 +46,7 @@ import java.util.regex.Pattern;
  *   args[1] = outputPath (HDFS path to write the JSON result)
  *
  * Optional arguments (key=value):
- *   bucket.minutes, timestamp.zone, hbase.enabled, hbase.zookeeper.quorum,
+ *   bucket.minutes, max.bytes, timestamp.zone, job.id, hbase.enabled, hbase.zookeeper.quorum,
  *   hbase.zookeeper.port, hbase.zookeeper.znode, hbase.namespace, hbase.table
  */
 public final class LogLevelAnalysisJob {
@@ -65,6 +67,8 @@ public final class LogLevelAnalysisJob {
             "\\b\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[,.]\\d{1,9})?(?:Z|[+-]\\d{2}:?\\d{2})?\\b");
     private static final Pattern SLASH_TIMESTAMP_PATTERN = Pattern.compile(
             "\\b\\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}:\\d{2}(?:[,.]\\d{1,9})?\\b");
+    private static final Pattern HDFS_COMPACT_TIMESTAMP_PATTERN = Pattern.compile(
+            "^(\\d{6})\\s+(\\d{6})\\s+");
     private static final DateTimeFormatter LOCAL_DASH_FORMATTER = new DateTimeFormatterBuilder()
             .appendPattern("yyyy-MM-dd HH:mm:ss")
             .optionalStart()
@@ -90,6 +94,7 @@ public final class LogLevelAnalysisJob {
         String outputPath = args[1];
         Map<String, String> options = parseOptions(args, 2);
         int bucketMinutes = parsePositiveInt(options.get("bucket.minutes"), DEFAULT_BUCKET_MINUTES);
+        Long maxBytes = parsePositiveLong(options.get("max.bytes"));
         ZoneId timestampZone = ZoneId.of(options.getOrDefault("timestamp.zone", DEFAULT_TIMESTAMP_ZONE));
         long bucketMillis = bucketMinutes * 60_000L;
 
@@ -97,61 +102,12 @@ public final class LogLevelAnalysisJob {
 
         SparkConf conf = new SparkConf().setAppName("HdfsLogLevelAnalysisJob");
         try (JavaSparkContext sparkContext = new JavaSparkContext(conf)) {
-            JavaRDD<ParsedLogLine> parsedLines = sparkContext.textFile(inputPath)
-                    .map(line -> parseLogLine(line, timestampZone))
-                    .cache();
-
-            JavaPairRDD<String, Long> counts = parsedLines
-                    .mapToPair(line -> new Tuple2<>(line.level, 1L))
-                    .reduceByKey(Long::sum);
-
-            Map<String, Long> aggregated = emptyLevelCounts();
-            for (Tuple2<String, Long> entry : counts.collect()) {
-                aggregated.put(entry._1(), entry._2());
-            }
-
-            long totalLines = parsedLines.count();
-            long timestampMatchedLines = parsedLines.filter(line -> line.timestampMillis != null).count();
-            long timestampUnmatchedLines = totalLines - timestampMatchedLines;
-
-            JavaPairRDD<String, Long> bucketCounts = parsedLines
-                    .filter(line -> line.timestampMillis != null)
-                    .mapToPair(line -> {
-                        long bucketStartMillis = line.timestampMillis - line.timestampMillis % bucketMillis;
-                        return new Tuple2<>(bucketStartMillis + "\t" + line.level, 1L);
-                    })
-                    .reduceByKey(Long::sum);
-
-            List<TimeBucketCount> timeSeries = buildTimeSeries(bucketCounts.collect());
-
-            long durationMs = System.currentTimeMillis() - startedAt;
-            Instant capturedAt = Instant.now();
-
-            Map<String, Object> parseStats = new LinkedHashMap<>();
-            parseStats.put("totalLines", totalLines);
-            parseStats.put("timestampMatchedLines", timestampMatchedLines);
-            parseStats.put("timestampUnmatchedLines", timestampUnmatchedLines);
-
-            Map<String, Object> resultPayload = new LinkedHashMap<>();
-            resultPayload.put("path", inputPath);
-            resultPayload.put("source", "spark");
-            resultPayload.put("levelCounts", aggregated);
-            resultPayload.put("bucketMinutes", bucketMinutes);
-            resultPayload.put("timestampZone", timestampZone.getId());
-            resultPayload.put("timeSeries", toPayload(timeSeries));
-            resultPayload.put("parseStats", parseStats);
-            resultPayload.put("durationMs", durationMs);
-            resultPayload.put("capturedAt", capturedAt.toString());
-
-            writeJsonToHdfs(sparkContext, outputPath, resultPayload);
-
-            if (Boolean.parseBoolean(options.getOrDefault("hbase.enabled", "false"))) {
-                try {
-                    HBaseLogLevelWriter.write(options, inputPath, aggregated, durationMs, capturedAt);
-                } catch (Exception exception) {
-                    System.err.println("[LogLevelAnalysisJob] HBase write failed: " + exception.getMessage());
-                }
-            }
+            AnalysisResult analysis = maxBytes == null
+                    ? analyzeFullInput(sparkContext, inputPath, timestampZone, bucketMillis)
+                    : analyzeBoundedInput(sparkContext.hadoopConfiguration(), inputPath, maxBytes, timestampZone,
+                    bucketMillis);
+            writeResult(sparkContext.hadoopConfiguration(), options, inputPath, outputPath, bucketMinutes, timestampZone,
+                    maxBytes, startedAt, analysis);
         }
     }
 
@@ -190,7 +146,138 @@ public final class LogLevelAnalysisJob {
         if (slashMatcher.find()) {
             return parseTimestampValue(slashMatcher.group(), defaultZone);
         }
+        Matcher hdfsCompactMatcher = HDFS_COMPACT_TIMESTAMP_PATTERN.matcher(line);
+        if (hdfsCompactMatcher.find()) {
+            return parseHdfsCompactTimestamp(hdfsCompactMatcher.group(1), hdfsCompactMatcher.group(2), defaultZone);
+        }
         return null;
+    }
+
+    private static AnalysisResult analyzeFullInput(JavaSparkContext sparkContext, String inputPath, ZoneId timestampZone,
+                                                   long bucketMillis) throws IOException {
+        Path path = new Path(inputPath);
+        Configuration hadoopConf = sparkContext.hadoopConfiguration();
+        FileSystem fileSystem = path.getFileSystem(hadoopConf);
+        FileStatus status = fileSystem.getFileStatus(path);
+        if (status.isFile()) {
+            return analyzeWholeFileInput(hadoopConf, inputPath, timestampZone, bucketMillis);
+        }
+
+        List<PartitionAnalysis> partitions = sparkContext.textFile(inputPath)
+                .mapPartitions(lines -> {
+                    PartitionAnalysis partition = new PartitionAnalysis();
+                    while (lines.hasNext()) {
+                        partition.add(parseLogLine(lines.next(), timestampZone), bucketMillis);
+                    }
+                    List<PartitionAnalysis> result = new ArrayList<>();
+                    result.add(partition);
+                    return result.iterator();
+                })
+                .collect();
+
+        PartitionAnalysis merged = new PartitionAnalysis();
+        for (PartitionAnalysis partition : partitions) {
+            merged.merge(partition);
+        }
+        return merged.toAnalysisResult();
+    }
+
+    private static AnalysisResult analyzeWholeFileInput(Configuration hadoopConf, String inputPath, ZoneId timestampZone,
+                                                       long bucketMillis) throws IOException {
+        Path path = new Path(inputPath);
+        FileSystem fileSystem = path.getFileSystem(hadoopConf);
+        FileStatus status = fileSystem.getFileStatus(path);
+        if (!status.isFile()) {
+            throw new IOException("Full Spark analysis stream mode only supports file input: " + inputPath);
+        }
+
+        PartitionAnalysis analysis = new PartitionAnalysis();
+        try (FSDataInputStream inputStream = fileSystem.open(path);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
+            String rawLine;
+            while ((rawLine = reader.readLine()) != null) {
+                analysis.add(parseLogLine(rawLine, timestampZone), bucketMillis);
+            }
+        }
+        return analysis.toAnalysisResult();
+    }
+
+    private static AnalysisResult analyzeBoundedInput(Configuration hadoopConf, String inputPath, long maxBytes,
+                                                     ZoneId timestampZone, long bucketMillis) throws IOException {
+        Path path = new Path(inputPath);
+        FileSystem fileSystem = path.getFileSystem(hadoopConf);
+        FileStatus status = fileSystem.getFileStatus(path);
+        if (!status.isFile()) {
+            throw new IOException("Bounded Spark analysis only supports file input: " + inputPath);
+        }
+
+        long startOffset = Math.max(0L, status.getLen() - maxBytes);
+        Map<String, Long> aggregated = emptyLevelCounts();
+        Map<Long, Map<String, Long>> bucketCounts = new LinkedHashMap<>();
+        long totalLines = 0L;
+        long timestampMatchedLines = 0L;
+
+        try (FSDataInputStream inputStream = fileSystem.open(path);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
+            inputStream.seek(startOffset);
+            if (startOffset > 0) {
+                reader.readLine();
+            }
+            String rawLine;
+            while ((rawLine = reader.readLine()) != null) {
+                ParsedLogLine line = parseLogLine(rawLine, timestampZone);
+                aggregated.merge(line.level, 1L, Long::sum);
+                totalLines++;
+                if (line.timestampMillis != null) {
+                    timestampMatchedLines++;
+                    long bucketStartMillis = line.timestampMillis - line.timestampMillis % bucketMillis;
+                    bucketCounts.computeIfAbsent(bucketStartMillis, key -> emptyLevelCounts())
+                            .merge(line.level, 1L, Long::sum);
+                }
+            }
+        }
+
+        List<TimeBucketCount> timeSeries = new ArrayList<>();
+        bucketCounts.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> timeSeries.add(new TimeBucketCount(entry.getKey(), entry.getValue())));
+        long timestampUnmatchedLines = totalLines - timestampMatchedLines;
+        return new AnalysisResult(aggregated, totalLines, timestampMatchedLines, timestampUnmatchedLines, timeSeries);
+    }
+
+    private static void writeResult(Configuration hadoopConf, Map<String, String> options, String inputPath,
+                                    String outputPath, int bucketMinutes, ZoneId timestampZone, Long maxBytes,
+                                    long startedAt, AnalysisResult analysis) throws IOException {
+        long durationMs = System.currentTimeMillis() - startedAt;
+        Instant capturedAt = Instant.now();
+
+        Map<String, Object> parseStats = new LinkedHashMap<>();
+        parseStats.put("totalLines", analysis.totalLines);
+        parseStats.put("timestampMatchedLines", analysis.timestampMatchedLines);
+        parseStats.put("timestampUnmatchedLines", analysis.timestampUnmatchedLines);
+        parseStats.put("maxBytes", maxBytes);
+
+        Map<String, Object> resultPayload = new LinkedHashMap<>();
+        resultPayload.put("path", inputPath);
+        resultPayload.put("source", "spark");
+        resultPayload.put("levelCounts", analysis.aggregated);
+        resultPayload.put("bucketMinutes", bucketMinutes);
+        resultPayload.put("timestampZone", timestampZone.getId());
+        resultPayload.put("timeSeries", toPayload(analysis.timeSeries));
+        resultPayload.put("parseStats", parseStats);
+        resultPayload.put("durationMs", durationMs);
+        resultPayload.put("capturedAt", capturedAt.toString());
+
+        writeJsonToHdfs(hadoopConf, outputPath, resultPayload);
+
+        if (Boolean.parseBoolean(options.getOrDefault("hbase.enabled", "false"))) {
+            try {
+                String jobId = options.getOrDefault("job.id", "spark-job-" + System.currentTimeMillis());
+                HBaseLogLevelWriter.write(options, jobId, inputPath, analysis.aggregated, durationMs, capturedAt);
+            } catch (Exception exception) {
+                System.err.println("[LogLevelAnalysisJob] HBase write failed: " + exception.getMessage());
+            }
+        }
     }
 
     private static ParsedLogLine parseLogLine(String line, ZoneId defaultZone) {
@@ -239,32 +326,29 @@ public final class LogLevelAnalysisJob {
         return value;
     }
 
+    private static Long parseHdfsCompactTimestamp(String dateStr, String timeStr, ZoneId defaultZone) {
+        try {
+            int year = 2000 + Integer.parseInt(dateStr.substring(0, 2));
+            int month = Integer.parseInt(dateStr.substring(2, 4));
+            int day = Integer.parseInt(dateStr.substring(4, 6));
+            int hour = Integer.parseInt(timeStr.substring(0, 2));
+            int minute = Integer.parseInt(timeStr.substring(2, 4));
+            int second = Integer.parseInt(timeStr.substring(4, 6));
+            return LocalDateTime.of(year, month, day, hour, minute, second)
+                    .atZone(defaultZone)
+                    .toInstant()
+                    .toEpochMilli();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static Map<String, Long> emptyLevelCounts() {
         Map<String, Long> counts = new LinkedHashMap<>();
         for (String level : LEVELS) {
             counts.put(level, 0L);
         }
         return counts;
-    }
-
-    private static List<TimeBucketCount> buildTimeSeries(List<Tuple2<String, Long>> collectedCounts) {
-        Map<Long, Map<String, Long>> countsByBucket = new LinkedHashMap<>();
-        for (Tuple2<String, Long> entry : collectedCounts) {
-            String[] parts = entry._1().split("\t", 2);
-            if (parts.length != 2) {
-                continue;
-            }
-            long bucketStartMillis = Long.parseLong(parts[0]);
-            String level = normalizeLevel(parts[1]);
-            countsByBucket.computeIfAbsent(bucketStartMillis, key -> emptyLevelCounts())
-                    .put(level, entry._2());
-        }
-
-        List<TimeBucketCount> timeSeries = new ArrayList<>();
-        countsByBucket.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .forEach(entry -> timeSeries.add(new TimeBucketCount(entry.getKey(), entry.getValue())));
-        return timeSeries;
     }
 
     private static List<Map<String, Object>> toPayload(List<TimeBucketCount> timeSeries) {
@@ -287,6 +371,18 @@ public final class LogLevelAnalysisJob {
             return parsed > 0 ? parsed : defaultValue;
         } catch (NumberFormatException exception) {
             return defaultValue;
+        }
+    }
+
+    private static Long parsePositiveLong(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(value.trim());
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException exception) {
+            return null;
         }
     }
 
@@ -313,11 +409,10 @@ public final class LogLevelAnalysisJob {
         return options;
     }
 
-    private static void writeJsonToHdfs(JavaSparkContext sparkContext, String outputPath,
+    private static void writeJsonToHdfs(Configuration hadoopConf, String outputPath,
                                         Map<String, Object> payload) throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         String json = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(payload);
-        org.apache.hadoop.conf.Configuration hadoopConf = sparkContext.hadoopConfiguration();
         Path path = new Path(outputPath);
         FileSystem fileSystem = path.getFileSystem(hadoopConf);
         if (fileSystem.exists(path)) {
@@ -326,6 +421,69 @@ public final class LogLevelAnalysisJob {
         try (FSDataOutputStream outputStream = fileSystem.create(path, true);
              Writer writer = new OutputStreamWriter(outputStream, StandardCharsets.UTF_8)) {
             writer.write(json);
+        }
+    }
+
+    private static final class PartitionAnalysis implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private final Map<String, Long> aggregated = emptyLevelCounts();
+        private final Map<Long, Map<String, Long>> bucketCounts = new LinkedHashMap<>();
+        private long totalLines;
+        private long timestampMatchedLines;
+
+        private void add(ParsedLogLine line, long bucketMillis) {
+            aggregated.merge(line.level, 1L, Long::sum);
+            totalLines++;
+            if (line.timestampMillis != null) {
+                timestampMatchedLines++;
+                long bucketStartMillis = line.timestampMillis - line.timestampMillis % bucketMillis;
+                bucketCounts.computeIfAbsent(bucketStartMillis, key -> emptyLevelCounts())
+                        .merge(line.level, 1L, Long::sum);
+            }
+        }
+
+        private void merge(PartitionAnalysis other) {
+            if (other == null) {
+                return;
+            }
+            for (Map.Entry<String, Long> entry : other.aggregated.entrySet()) {
+                aggregated.merge(normalizeLevel(entry.getKey()), entry.getValue(), Long::sum);
+            }
+            for (Map.Entry<Long, Map<String, Long>> bucketEntry : other.bucketCounts.entrySet()) {
+                Map<String, Long> target = bucketCounts.computeIfAbsent(bucketEntry.getKey(), key -> emptyLevelCounts());
+                for (Map.Entry<String, Long> levelEntry : bucketEntry.getValue().entrySet()) {
+                    target.merge(normalizeLevel(levelEntry.getKey()), levelEntry.getValue(), Long::sum);
+                }
+            }
+            totalLines += other.totalLines;
+            timestampMatchedLines += other.timestampMatchedLines;
+        }
+
+        private AnalysisResult toAnalysisResult() {
+            List<TimeBucketCount> timeSeries = new ArrayList<>();
+            bucketCounts.entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(entry -> timeSeries.add(new TimeBucketCount(entry.getKey(), entry.getValue())));
+            long timestampUnmatchedLines = totalLines - timestampMatchedLines;
+            return new AnalysisResult(aggregated, totalLines, timestampMatchedLines, timestampUnmatchedLines, timeSeries);
+        }
+    }
+
+    private static final class AnalysisResult {
+        private final Map<String, Long> aggregated;
+        private final long totalLines;
+        private final long timestampMatchedLines;
+        private final long timestampUnmatchedLines;
+        private final List<TimeBucketCount> timeSeries;
+
+        private AnalysisResult(Map<String, Long> aggregated, long totalLines, long timestampMatchedLines,
+                               long timestampUnmatchedLines, List<TimeBucketCount> timeSeries) {
+            this.aggregated = aggregated;
+            this.totalLines = totalLines;
+            this.timestampMatchedLines = timestampMatchedLines;
+            this.timestampUnmatchedLines = timestampUnmatchedLines;
+            this.timeSeries = timeSeries;
         }
     }
 

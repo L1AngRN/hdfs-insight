@@ -117,7 +117,11 @@ public class SparkJobServiceImpl implements SparkJobService {
                 ? DEFAULT_BUCKET_MINUTES
                 : request.getBucketMinutes();
 
-        SparkJobRecord record = new SparkJobRecord(UUID.randomUUID().toString(), inputPath, outputPath, bucketMinutes);
+        ensureYarnIsSafeToSubmit();
+        Long maxBytes = normalizeMaxBytes(request.getMaxBytes());
+
+        SparkJobRecord record = new SparkJobRecord(UUID.randomUUID().toString(), inputPath, outputPath, bucketMinutes,
+                maxBytes);
         record.updateDiagnostic("Spark job queued");
         jobs.put(record.jobId, record);
         executorService.submit(() -> runJob(record, writeToHBase));
@@ -408,9 +412,13 @@ public class SparkJobServiceImpl implements SparkJobService {
         command.add(record.inputPath);
         command.add(record.outputPath);
         command.add("bucket.minutes=" + record.bucketMinutes);
+        if (record.maxBytes != null && record.maxBytes > 0) {
+            command.add("max.bytes=" + record.maxBytes);
+        }
         if (writeToHBase) {
             HBaseProperties hbaseProperties = hbasePropertiesProvider.getIfAvailable();
             if (hbaseProperties != null && hbaseProperties.isEnabled()) {
+                command.add("job.id=" + record.jobId);
                 command.add("hbase.enabled=true");
                 command.add("hbase.zookeeper.quorum=" + hbaseProperties.getZookeeperQuorum());
                 command.add("hbase.zookeeper.port=" + hbaseProperties.getZookeeperPort());
@@ -510,6 +518,76 @@ public class SparkJobServiceImpl implements SparkJobService {
         return hbaseProperties != null && hbaseProperties.isEnabled();
     }
 
+    private Long normalizeMaxBytes(Long requestedMaxBytes) {
+        if (requestedMaxBytes == null || requestedMaxBytes <= 0) {
+            return null;
+        }
+        long benchmarkLimit = Math.max(1L, sparkProperties.getBenchmarkMaxBytes());
+        return Math.min(requestedMaxBytes, benchmarkLimit);
+    }
+
+    private void ensureYarnIsSafeToSubmit() {
+        if (!sparkProperties.isRequireYarnHealthy()) {
+            return;
+        }
+        YarnResourceManagerClient yarnClient = yarnClient();
+        if (yarnClient == null) {
+            throw new HdfsOperationException("YARN health check is required before Spark submit but no YARN client is available");
+        }
+        try {
+            JsonNode runningApps = yarnClient.getApplications("RUNNING,ACCEPTED");
+            int runningApplicationCount = countApplications(runningApps);
+            int maxRunningApplications = Math.max(0, sparkProperties.getMaxRunningApplications());
+            if (runningApplicationCount > maxRunningApplications) {
+                throw new HdfsOperationException("YARN is busy: runningApplications=" + runningApplicationCount
+                        + ", maxAllowed=" + maxRunningApplications);
+            }
+
+            JsonNode nodeManagers = yarnClient.getNodeManagers();
+            JsonNode nodes = nodeManagers == null || nodeManagers.get("nodes") == null
+                    ? null : nodeManagers.get("nodes").get("node");
+            if (nodes == null || nodes.isMissingNode() || nodes.isNull() || nodes.size() == 0) {
+                throw new HdfsOperationException("YARN health check failed: no NodeManager is reported RUNNING");
+            }
+            long now = System.currentTimeMillis();
+            long staleThresholdMs = Math.max(1L, sparkProperties.getYarnNodeStaleMs());
+            if (nodes.isArray()) {
+                for (JsonNode node : nodes) {
+                    validateYarnNode(node, now, staleThresholdMs);
+                }
+            } else {
+                validateYarnNode(nodes, now, staleThresholdMs);
+            }
+        } catch (HdfsOperationException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            throw new HdfsOperationException("YARN health check failed before Spark submit: " + exception.getMessage(), exception);
+        }
+    }
+
+    private int countApplications(JsonNode root) {
+        if (root == null || root.get("apps") == null || root.get("apps").isNull()) {
+            return 0;
+        }
+        JsonNode apps = root.get("apps").get("app");
+        if (apps == null || apps.isNull() || apps.isMissingNode()) {
+            return 0;
+        }
+        return apps.isArray() ? apps.size() : 1;
+    }
+
+    private void validateYarnNode(JsonNode node, long now, long staleThresholdMs) {
+        String state = textValue(node, "state");
+        String nodeId = textValue(node, "id");
+        if (!"RUNNING".equalsIgnoreCase(state)) {
+            throw new HdfsOperationException("YARN node is not RUNNING: " + nodeId + ", state=" + state);
+        }
+        long lastHealthUpdate = node.path("lastHealthUpdate").asLong(0L);
+        if (lastHealthUpdate <= 0L || now - lastHealthUpdate > staleThresholdMs) {
+            throw new HdfsOperationException("YARN node health is stale: " + nodeId);
+        }
+    }
+
     private SparkJobRecord requireJobRecord(String jobId) {
         if (jobId == null || jobId.trim().isEmpty()) {
             throw new HdfsOperationException("Spark jobId must not be empty");
@@ -585,6 +663,7 @@ public class SparkJobServiceImpl implements SparkJobService {
         private final String inputPath;
         private final String outputPath;
         private final int bucketMinutes;
+        private final Long maxBytes;
         private final Instant submittedAt = Instant.now();
         private final Deque<String> stdoutTailLines = new ArrayDeque<>();
         private volatile Instant startedAt;
@@ -603,11 +682,12 @@ public class SparkJobServiceImpl implements SparkJobService {
         private volatile Process process;
         private volatile boolean cancelRequested;
 
-        SparkJobRecord(String jobId, String inputPath, String outputPath, int bucketMinutes) {
+        SparkJobRecord(String jobId, String inputPath, String outputPath, int bucketMinutes, Long maxBytes) {
             this.jobId = jobId;
             this.inputPath = inputPath;
             this.outputPath = outputPath;
             this.bucketMinutes = bucketMinutes;
+            this.maxBytes = maxBytes;
         }
 
         private synchronized void appendStdout(String line) {

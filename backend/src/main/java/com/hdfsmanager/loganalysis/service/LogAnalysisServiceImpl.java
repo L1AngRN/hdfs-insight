@@ -65,6 +65,7 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
         rejectUnsupportedType(targetPath);
         long limit = normalizeMaxBytes(maxBytes);
         long startedAt = System.currentTimeMillis();
+        LOG.info("Log level single-machine analysis started: path={}, maxBytes={}", targetPath, limit);
         try (FileSystem fileSystem = createFileSystem()) {
             Path hdfsPath = new Path(targetPath);
             if (!fileSystem.exists(hdfsPath)) {
@@ -76,6 +77,8 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
             }
             long startOffset = Math.max(0, status.getLen() - limit);
             long analyzedBytes = status.getLen() - startOffset;
+            LOG.info("Log level single-machine HDFS read prepared: path={}, fileSizeBytes={}, startOffset={}, analyzedBytes={}",
+                    targetPath, status.getLen(), startOffset, analyzedBytes);
             Map<String, Long> counts = initialCounts();
             boolean[] matched = new boolean[]{false};
             try (FSDataInputStream inputStream = fileSystem.open(hdfsPath)) {
@@ -94,8 +97,13 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
                     }
                 }
             }
-            long durationMs = System.currentTimeMillis() - startedAt;
-            persistSnapshot(targetPath, status.getLen(), analyzedBytes, counts, durationMs);
+            long readDurationMs = System.currentTimeMillis() - startedAt;
+            LOG.info("Log level single-machine HDFS read/analyze completed: path={}, analyzedBytes={}, durationMs={}",
+                    targetPath, analyzedBytes, readDurationMs);
+            persistSnapshot(targetPath, status.getLen(), analyzedBytes, counts, readDurationMs);
+            long totalDurationMs = System.currentTimeMillis() - startedAt;
+            LOG.info("Log level single-machine analysis completed: path={}, analyzedBytes={}, readAnalyzeDurationMs={}, totalDurationMs={}",
+                    targetPath, analyzedBytes, readDurationMs, totalDurationMs);
             return new LogLevelAnalysisResponse(targetPath, status.getLen(), sampleMode, startOffset, analyzedBytes,
                     limit, toStats(counts), matched[0]);
         } catch (IOException exception) {
@@ -107,20 +115,32 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
                                  Map<String, Long> counts, long durationMs) {
         HBaseMetadataService metadataService = metadataServiceProvider.getIfAvailable();
         if (metadataService == null || !metadataService.isEnabled()) {
+            LOG.info("Log level single-machine HBase persistence skipped: path={}, hbaseEnabled=false", path);
             return;
         }
+        long startedAt = System.currentTimeMillis();
+        LOG.info("Log level single-machine HBase persistence started: path={}", path);
         try {
+            String onlineJobId = "online-" + System.currentTimeMillis();
             LogLevelSnapshot snapshot = new LogLevelSnapshot(
                     path,
+                    onlineJobId,
                     "online",
                     fileSizeBytes,
                     analyzedBytes,
                     new LinkedHashMap<>(counts),
                     durationMs,
-                    Instant.now());
+                    Instant.now(),
+                    null,
+                    null,
+                    null,
+                    null);
             metadataService.saveLogLevelStat(snapshot);
+            LOG.info("Log level single-machine HBase persistence completed: path={}, durationMs={}",
+                    path, System.currentTimeMillis() - startedAt);
         } catch (RuntimeException exception) {
-            LOG.warn("Failed to persist log level snapshot for {}: {}", path, exception.getMessage());
+            LOG.warn("Failed to persist log level snapshot for {} after {} ms: {}",
+                    path, System.currentTimeMillis() - startedAt, exception.getMessage());
         }
     }
 

@@ -8,5 +8,7 @@ public interface YarnResourceManagerClient {
 
     JsonNode getApplication(String applicationId);
 
+    JsonNode getApplications(String states);
+
     void killApplication(String applicationId);
 }

@@ -54,8 +54,8 @@ public class BenchmarkServiceImpl implements BenchmarkService {
     private static final Logger LOG = LoggerFactory.getLogger(BenchmarkServiceImpl.class);
     private static final long DEFAULT_POLL_INTERVAL_MS = 3000L;
     private static final long DEFAULT_POLL_TIMEOUT_MS = 10L * 60L * 1000L;
-    private static final long DEFAULT_SAMPLE_BYTES = 5L * 1024L * 1024L;
-    private static final long MAX_SAMPLE_BYTES = 50L * 1024L * 1024L;
+    private static final long DEFAULT_SAMPLE_BYTES = 1L * 1024L * 1024L;
+    private static final long MAX_SAMPLE_BYTES = 1L * 1024L * 1024L;
     private static final long HISTORY_QUERY_TIMEOUT_MS = 3000L;
     private static final String BENCHMARK_OUTPUT_BASE_DIR = "/course/spark-output/benchmark";
     private static final DateTimeFormatter OUTPUT_SUFFIX_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
@@ -145,8 +145,9 @@ public class BenchmarkServiceImpl implements BenchmarkService {
                 new BenchmarkResponse.SingleMachineResult(0L, 0L, new LinkedHashMap<>(), null),
                 new BenchmarkResponse.DistributedResult(null, null, outputPath, 0L, "RUNNING", null),
                 null, capturedAt);
+        long safeMaxBytes = normalizeSampleBytes(request.getMaxBytes());
         updateBenchmark(response);
-        executorService.submit(() -> runBenchmarkInBackground(benchmarkId, inputPath, outputPath, request.getMaxBytes(),
+        executorService.submit(() -> runBenchmarkInBackground(benchmarkId, inputPath, outputPath, safeMaxBytes,
                 request.getRunSpark() == null || request.getRunSpark(), capturedAt));
         return response;
     }
@@ -215,9 +216,12 @@ public class BenchmarkServiceImpl implements BenchmarkService {
 
     private BenchmarkResponse.SingleMachineResult runSingleMachine(String inputPath, Long maxBytes) {
         long startedAt = System.currentTimeMillis();
+        LOG.info("Benchmark single-machine stage started: path={}, maxBytes={}", inputPath, maxBytes);
         try {
             LogLevelAnalysisResponse response = logAnalysisService.analyzeLevels(inputPath, maxBytes, "tail");
             long durationMs = System.currentTimeMillis() - startedAt;
+            LOG.info("Benchmark single-machine stage completed: path={}, analyzedBytes={}, durationMs={}",
+                    inputPath, response.getAnalyzedBytes(), durationMs);
             Map<String, Long> levelCounts = new LinkedHashMap<>();
             long total = 0L;
             for (LogLevelStatResponse stat : response.getLevels()) {
@@ -227,7 +231,8 @@ public class BenchmarkServiceImpl implements BenchmarkService {
             return new BenchmarkResponse.SingleMachineResult(durationMs, total, levelCounts, null);
         } catch (RuntimeException exception) {
             long durationMs = System.currentTimeMillis() - startedAt;
-            LOG.warn("Single-machine benchmark failed: {}", exception.getMessage());
+            LOG.warn("Benchmark single-machine stage failed: path={}, durationMs={}, error={}",
+                    inputPath, durationMs, exception.getMessage());
             return new BenchmarkResponse.SingleMachineResult(durationMs, 0L, new LinkedHashMap<>(),
                     exception.getMessage());
         }
@@ -252,7 +257,6 @@ public class BenchmarkServiceImpl implements BenchmarkService {
 
     private BenchmarkResponse.DistributedResult runDistributed(String benchmarkId, String inputPath, String sparkInputPath,
                                                                String outputPath,
-                                                               BenchmarkResponse.SingleMachineResult singleMachine,
                                                                BenchmarkSample sample, Instant capturedAt) {
         SparkJobService sparkJobService = sparkJobServiceProvider.getIfAvailable();
         if (sparkJobService == null || !sparkJobService.isEnabled()) {
@@ -263,6 +267,9 @@ public class BenchmarkServiceImpl implements BenchmarkService {
         sparkRequest.setInputPath(sparkInputPath);
         sparkRequest.setOutputPath(outputPath);
         sparkRequest.setWriteToHBase(Boolean.FALSE);
+        if (sample.analyzedBytes > 0) {
+            sparkRequest.setMaxBytes(sample.analyzedBytes);
+        }
 
         SparkJobResponse submitted;
         try {
@@ -273,8 +280,8 @@ public class BenchmarkServiceImpl implements BenchmarkService {
         }
 
         BenchmarkResponse.DistributedResult running = toDistributedResult(submitted);
-        updateBenchmark(new BenchmarkResponse(benchmarkId, "RUNNING", inputPath,
-                sample.fileSizeBytes, sample.analyzedBytes, singleMachine, running, null, capturedAt));
+        updateBenchmark(mergeBenchmark(benchmarkId, "RUNNING", inputPath,
+                sample.fileSizeBytes, sample.analyzedBytes, null, running, capturedAt));
 
         SparkJobResponse latest = waitForCompletion(sparkJobService, submitted.getJobId());
         if (latest.getStatus() == SparkJobStatus.PENDING || latest.getStatus() == SparkJobStatus.RUNNING) {
@@ -310,26 +317,19 @@ public class BenchmarkServiceImpl implements BenchmarkService {
 
     private void runBenchmarkInBackground(String benchmarkId, String inputPath, String outputPath, Long maxBytes,
                                           boolean runSpark, Instant capturedAt) {
-        BenchmarkResponse.SingleMachineResult singleMachine = runSingleMachine(inputPath, maxBytes);
-        BenchmarkResponse current = benchmarks.get(benchmarkId);
-        if (current != null) {
-            updateBenchmark(new BenchmarkResponse(benchmarkId, "RUNNING", inputPath, current.getFileSizeBytes(),
-                    current.getAnalyzedBytes(), singleMachine, current.getDistributed(), null, capturedAt));
-        }
-        BenchmarkResponse.DistributedResult distributed = null;
-        BenchmarkSample sample = null;
-        if (runSpark) {
-            try {
-                sample = createBenchmarkSample(inputPath, outputPath, maxBytes);
-                distributed = runDistributed(benchmarkId, inputPath, sample.path, outputPath, singleMachine,
-                        sample, capturedAt);
-            } catch (RuntimeException exception) {
-                distributed = new BenchmarkResponse.DistributedResult(null, null, outputPath, 0L, "FAILED",
-                        exception.getMessage());
-            } finally {
-                cleanupBenchmarkSample(sample);
-            }
-        }
+        CompletableFuture<BenchmarkResponse.SingleMachineResult> singleFuture = CompletableFuture.supplyAsync(
+                () -> runSingleMachine(inputPath, maxBytes));
+        CompletableFuture<DistributedBenchmarkResult> distributedFuture = runSpark
+                ? CompletableFuture.supplyAsync(() -> runDistributedBranch(benchmarkId, inputPath, outputPath, maxBytes,
+                capturedAt))
+                : CompletableFuture.completedFuture(new DistributedBenchmarkResult(null, null));
+
+        BenchmarkResponse.SingleMachineResult singleMachine = waitForSingleMachine(singleFuture);
+        updateBenchmark(mergeBenchmark(benchmarkId, "RUNNING", inputPath, 0L, 0L, singleMachine, null, capturedAt));
+
+        DistributedBenchmarkResult distributedResult = waitForDistributed(distributedFuture, outputPath);
+        BenchmarkResponse.DistributedResult distributed = distributedResult.distributed;
+        BenchmarkSample sample = distributedResult.sample;
 
         Double speedup = null;
         if (distributed != null && distributed.getDurationMs() > 0 && singleMachine.getDurationMs() > 0) {
@@ -345,11 +345,105 @@ public class BenchmarkServiceImpl implements BenchmarkService {
         updateBenchmark(completed);
     }
 
+    private DistributedBenchmarkResult runDistributedBranch(String benchmarkId, String inputPath, String outputPath,
+                                                           Long maxBytes, Instant capturedAt) {
+        BenchmarkSample sample = null;
+        try {
+            sample = resolveSparkInput(inputPath, maxBytes);
+            BenchmarkResponse.DistributedResult distributed = runDistributed(benchmarkId, inputPath, sample.path,
+                    outputPath, sample, capturedAt);
+            updateBenchmark(mergeBenchmark(benchmarkId, "RUNNING", inputPath, sample.fileSizeBytes,
+                    sample.analyzedBytes, null, distributed, capturedAt));
+            return new DistributedBenchmarkResult(distributed, sample);
+        } catch (RuntimeException exception) {
+            BenchmarkResponse.DistributedResult distributed = new BenchmarkResponse.DistributedResult(null, null,
+                    outputPath, 0L, "FAILED", exception.getMessage());
+            return new DistributedBenchmarkResult(distributed, sample);
+        }
+    }
+
+    private BenchmarkResponse.SingleMachineResult waitForSingleMachine(
+            CompletableFuture<BenchmarkResponse.SingleMachineResult> future) {
+        try {
+            return future.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return new BenchmarkResponse.SingleMachineResult(0L, 0L, new LinkedHashMap<>(),
+                    "Single-machine benchmark interrupted");
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause() != null ? exception.getCause() : exception;
+            return new BenchmarkResponse.SingleMachineResult(0L, 0L, new LinkedHashMap<>(), cause.getMessage());
+        }
+    }
+
+    private DistributedBenchmarkResult waitForDistributed(CompletableFuture<DistributedBenchmarkResult> future,
+                                                         String outputPath) {
+        try {
+            return future.get();
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return new DistributedBenchmarkResult(new BenchmarkResponse.DistributedResult(null, null, outputPath, 0L,
+                    "FAILED", "Spark benchmark interrupted"), null);
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause() != null ? exception.getCause() : exception;
+            return new DistributedBenchmarkResult(new BenchmarkResponse.DistributedResult(null, null, outputPath, 0L,
+                    "FAILED", cause.getMessage()), null);
+        }
+    }
+
+    private BenchmarkResponse mergeBenchmark(String benchmarkId, String status, String inputPath, long fileSizeBytes,
+                                             long analyzedBytes,
+                                             BenchmarkResponse.SingleMachineResult singleMachine,
+                                             BenchmarkResponse.DistributedResult distributed,
+                                             Instant capturedAt) {
+        BenchmarkResponse current = benchmarks.get(benchmarkId);
+        BenchmarkResponse.SingleMachineResult mergedSingle = singleMachine != null ? singleMachine
+                : current != null ? current.getSingleMachine()
+                : new BenchmarkResponse.SingleMachineResult(0L, 0L, new LinkedHashMap<>(), null);
+        BenchmarkResponse.DistributedResult mergedDistributed = distributed != null ? distributed
+                : current != null ? current.getDistributed()
+                : new BenchmarkResponse.DistributedResult(null, null, null, 0L, "RUNNING", null);
+        long mergedFileSize = fileSizeBytes > 0 ? fileSizeBytes : current != null ? current.getFileSizeBytes() : 0L;
+        long mergedAnalyzedBytes = analyzedBytes > 0 ? analyzedBytes : current != null ? current.getAnalyzedBytes() : 0L;
+        return new BenchmarkResponse(benchmarkId, status, inputPath, mergedFileSize, mergedAnalyzedBytes,
+                mergedSingle, mergedDistributed, current != null ? current.getSpeedup() : null, capturedAt);
+    }
+
+    private BenchmarkSample resolveSparkInput(String inputPath, Long maxBytes) {
+        LOG.info("Benchmark Spark input resolved without local sampling: path={}, maxBytes={}", inputPath, maxBytes);
+        if (fileSystemProvider == null) {
+            return new BenchmarkSample(inputPath, -1L, -1L, false);
+        }
+        try (FileSystem fileSystem = fileSystemProvider.createFileSystem()) {
+            Path sourcePath = new Path(inputPath);
+            if (!fileSystem.exists(sourcePath)) {
+                throw new HdfsOperationException("Benchmark input path does not exist: " + inputPath);
+            }
+            FileStatus status = fileSystem.getFileStatus(sourcePath);
+            if (!status.isFile()) {
+                throw new HdfsOperationException("Benchmark input path is not a file: " + inputPath);
+            }
+            long analyzedBytes = Math.min(status.getLen(), normalizeSampleBytes(maxBytes));
+            LOG.info("Benchmark Spark input uses original HDFS file: path={}, fileSizeBytes={}, analyzedBytes={}",
+                    inputPath, status.getLen(), analyzedBytes);
+            return new BenchmarkSample(inputPath, status.getLen(), analyzedBytes, false);
+        } catch (IOException exception) {
+            throw new HdfsOperationException("Failed to inspect benchmark Spark input: " + inputPath, exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new HdfsOperationException("Interrupted while inspecting benchmark Spark input: " + inputPath, exception);
+        }
+    }
+
     private BenchmarkSample createBenchmarkSample(String inputPath, String outputPath, Long maxBytes) {
         long limit = normalizeSampleBytes(maxBytes);
+        LOG.info("Benchmark Spark sample creation started: path={}, maxBytes={}, limitBytes={}",
+                inputPath, maxBytes, limit);
         if (fileSystemProvider == null) {
+            LOG.info("Benchmark Spark sample creation skipped: no HDFS provider, path={}, analyzedBytes={}", inputPath, limit);
             return new BenchmarkSample(inputPath, -1L, limit, false);
         }
+        long startedAt = System.currentTimeMillis();
         String samplePath = outputPath + ".sample";
         try (FileSystem fileSystem = fileSystemProvider.createFileSystem()) {
             Path sourcePath = new Path(inputPath);
@@ -382,11 +476,17 @@ public class BenchmarkServiceImpl implements BenchmarkService {
                     writer.write('\n');
                 }
             }
+            LOG.info("Benchmark Spark sample creation completed: sourcePath={}, samplePath={}, fileSizeBytes={}, analyzedBytes={}, durationMs={}",
+                    inputPath, samplePath, status.getLen(), analyzedBytes, System.currentTimeMillis() - startedAt);
             return new BenchmarkSample(samplePath, status.getLen(), analyzedBytes, true);
         } catch (IOException exception) {
+            LOG.warn("Benchmark Spark sample creation failed: path={}, durationMs={}, error={}",
+                    inputPath, System.currentTimeMillis() - startedAt, exception.getMessage());
             throw new HdfsOperationException("Failed to create benchmark Spark sample: " + inputPath, exception);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            LOG.warn("Benchmark Spark sample creation interrupted: path={}, durationMs={}",
+                    inputPath, System.currentTimeMillis() - startedAt);
             throw new HdfsOperationException("Interrupted while creating benchmark Spark sample: " + inputPath, exception);
         }
     }
@@ -486,6 +586,16 @@ public class BenchmarkServiceImpl implements BenchmarkService {
             latest = service.getJob(jobId);
         }
         return latest;
+    }
+
+    private static final class DistributedBenchmarkResult {
+        private final BenchmarkResponse.DistributedResult distributed;
+        private final BenchmarkSample sample;
+
+        private DistributedBenchmarkResult(BenchmarkResponse.DistributedResult distributed, BenchmarkSample sample) {
+            this.distributed = distributed;
+            this.sample = sample;
+        }
     }
 
     private static final class BenchmarkSample {

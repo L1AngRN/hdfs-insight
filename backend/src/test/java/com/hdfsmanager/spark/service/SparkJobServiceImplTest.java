@@ -24,10 +24,7 @@ class SparkJobServiceImplTest {
     @Test
     void springInstantiatesServiceWithDependencyConstructor() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-            SparkProperties sparkProperties = new SparkProperties();
-            sparkProperties.setSparkHome("/opt/module/spark");
-            sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
-            sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+            SparkProperties sparkProperties = newSparkProperties();
 
             context.registerBean(SparkProperties.class, () -> sparkProperties);
             context.registerBean(HdfsFileSystemProvider.class, () -> mock(HdfsFileSystemProvider.class));
@@ -43,10 +40,7 @@ class SparkJobServiceImplTest {
 
     @Test
     void generatesDefaultOutputPathWhenRequestOmitsOutputPath() {
-        SparkProperties sparkProperties = new SparkProperties();
-        sparkProperties.setSparkHome("/opt/module/spark");
-        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
-        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+        SparkProperties sparkProperties = newSparkProperties();
 
         @SuppressWarnings("unchecked")
         ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
@@ -71,10 +65,7 @@ class SparkJobServiceImplTest {
 
     @Test
     void keepsExplicitOutputPathWhenRequestProvidesOne() {
-        SparkProperties sparkProperties = new SparkProperties();
-        sparkProperties.setSparkHome("/opt/module/spark");
-        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
-        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+        SparkProperties sparkProperties = newSparkProperties();
 
         @SuppressWarnings("unchecked")
         ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
@@ -97,17 +88,14 @@ class SparkJobServiceImplTest {
 
     @Test
     void passesDefaultBucketMinutesToSparkSubmitCommand() {
-        SparkProperties sparkProperties = new SparkProperties();
-        sparkProperties.setSparkHome("/opt/module/spark");
-        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
-        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+        SparkProperties sparkProperties = newSparkProperties();
 
         @SuppressWarnings("unchecked")
         ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
         SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
                 mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
         SparkJobServiceImpl.SparkJobRecord record = new SparkJobServiceImpl.SparkJobRecord(
-                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1);
+                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1, null);
 
         try {
             assertThat(service.buildSparkSubmitCommand(record, false)).contains("bucket.minutes=1");
@@ -117,11 +105,26 @@ class SparkJobServiceImplTest {
     }
 
     @Test
+    void passesMaxBytesToSparkSubmitCommandWhenProvided() {
+        SparkProperties sparkProperties = newSparkProperties();
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
+        SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
+                mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
+        SparkJobServiceImpl.SparkJobRecord record = new SparkJobServiceImpl.SparkJobRecord(
+                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1, 52428800L);
+
+        try {
+            assertThat(service.buildSparkSubmitCommand(record, false)).contains("max.bytes=52428800");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
     void rejectsResultReadBeforeJobSucceeds() {
-        SparkProperties sparkProperties = new SparkProperties();
-        sparkProperties.setSparkHome("/opt/module/spark");
-        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
-        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+        SparkProperties sparkProperties = newSparkProperties();
 
         @SuppressWarnings("unchecked")
         ObjectProvider<HBaseProperties> hbasePropertiesProvider = mock(ObjectProvider.class);
@@ -142,6 +145,15 @@ class SparkJobServiceImplTest {
         } finally {
             service.shutdown();
         }
+    }
+
+    private static SparkProperties newSparkProperties() {
+        SparkProperties sparkProperties = new SparkProperties();
+        sparkProperties.setSparkHome("/opt/module/spark");
+        sparkProperties.setHadoopConfDir("/opt/module/hadoop/etc/hadoop");
+        sparkProperties.setJobJar("/home/hadoop/spark-jobs/hdfs-analysis-spark.jar");
+        sparkProperties.setRequireYarnHealthy(false);
+        return sparkProperties;
     }
 
     private static final class NoOpExecutorService extends AbstractExecutorService {

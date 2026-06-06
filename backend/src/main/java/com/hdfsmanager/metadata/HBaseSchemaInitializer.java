@@ -21,7 +21,7 @@ import java.io.IOException;
 @Component
 @ConditionalOnBean(Connection.class)
 @ConditionalOnProperty(prefix = "hbase", name = "enabled", havingValue = "true", matchIfMissing = true)
-public class HBaseSchemaInitializer implements ApplicationRunner {
+public class HBaseSchemaInitializer implements ApplicationRunner, org.springframework.core.Ordered {
 
     private static final Logger LOG = LoggerFactory.getLogger(HBaseSchemaInitializer.class);
 
@@ -31,6 +31,11 @@ public class HBaseSchemaInitializer implements ApplicationRunner {
     public HBaseSchemaInitializer(Connection connection, HBaseProperties properties) {
         this.connection = connection;
         this.properties = properties;
+    }
+
+    @Override
+    public int getOrder() {
+        return 0;
     }
 
     @Override

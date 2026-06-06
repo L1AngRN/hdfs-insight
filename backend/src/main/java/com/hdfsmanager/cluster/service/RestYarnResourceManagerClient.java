@@ -51,6 +51,19 @@ public class RestYarnResourceManagerClient implements YarnResourceManagerClient 
     }
 
     @Override
+    public JsonNode getApplications(String states) {
+        String endpoint = normalizeBaseUrl(properties.getResourceManagerRestUrl()) + "/ws/v1/cluster/apps";
+        if (states != null && !states.trim().isEmpty()) {
+            endpoint = endpoint + "?states=" + states.trim();
+        }
+        try {
+            return restTemplate.getForObject(endpoint, JsonNode.class);
+        } catch (RestClientException exception) {
+            throw new YarnOperationException("Unable to query YARN applications", exception);
+        }
+    }
+
+    @Override
     public void killApplication(String applicationId) {
         String endpoint = normalizeBaseUrl(properties.getResourceManagerRestUrl())
                 + "/ws/v1/cluster/apps/" + applicationId + "/state";

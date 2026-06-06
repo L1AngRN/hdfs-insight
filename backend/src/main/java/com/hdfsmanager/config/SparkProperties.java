@@ -51,6 +51,14 @@ public class SparkProperties {
 
     private long jobTimeoutMs = 10L * 60L * 1000L;
 
+    private long benchmarkMaxBytes = 1L * 1024L * 1024L;
+
+    private boolean requireYarnHealthy = true;
+
+    private int maxRunningApplications = 0;
+
+    private long yarnNodeStaleMs = 180_000L;
+
     private long processDestroyGraceMs = 5000L;
 
     private boolean killYarnOnTimeout = true;
@@ -204,6 +212,38 @@ public class SparkProperties {
 
     public void setJobTimeoutMs(long jobTimeoutMs) {
         this.jobTimeoutMs = jobTimeoutMs;
+    }
+
+    public long getBenchmarkMaxBytes() {
+        return benchmarkMaxBytes;
+    }
+
+    public void setBenchmarkMaxBytes(long benchmarkMaxBytes) {
+        this.benchmarkMaxBytes = benchmarkMaxBytes;
+    }
+
+    public boolean isRequireYarnHealthy() {
+        return requireYarnHealthy;
+    }
+
+    public void setRequireYarnHealthy(boolean requireYarnHealthy) {
+        this.requireYarnHealthy = requireYarnHealthy;
+    }
+
+    public int getMaxRunningApplications() {
+        return maxRunningApplications;
+    }
+
+    public void setMaxRunningApplications(int maxRunningApplications) {
+        this.maxRunningApplications = maxRunningApplications;
+    }
+
+    public long getYarnNodeStaleMs() {
+        return yarnNodeStaleMs;
+    }
+
+    public void setYarnNodeStaleMs(long yarnNodeStaleMs) {
+        this.yarnNodeStaleMs = yarnNodeStaleMs;
     }
 
     public long getProcessDestroyGraceMs() {

@@ -11,3 +11,4 @@ AGENT.md
 
 # Local Maven repository/cache
 .m2/
+log

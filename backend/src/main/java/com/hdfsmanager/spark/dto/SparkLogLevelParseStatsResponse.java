@@ -5,6 +5,7 @@ public class SparkLogLevelParseStatsResponse {
     private long totalLines;
     private long timestampMatchedLines;
     private long timestampUnmatchedLines;
+    private Long maxBytes;
 
     public long getTotalLines() {
         return totalLines;
@@ -28,5 +29,13 @@ public class SparkLogLevelParseStatsResponse {
 
     public void setTimestampUnmatchedLines(long timestampUnmatchedLines) {
         this.timestampUnmatchedLines = timestampUnmatchedLines;
+    }
+
+    public Long getMaxBytes() {
+        return maxBytes;
+    }
+
+    public void setMaxBytes(Long maxBytes) {
+        this.maxBytes = maxBytes;
     }
 }

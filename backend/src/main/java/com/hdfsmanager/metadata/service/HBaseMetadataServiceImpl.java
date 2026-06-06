@@ -70,6 +70,16 @@ public class HBaseMetadataServiceImpl implements HBaseMetadataService {
         addColumn(put, HBaseSchema.CF_STAT, "analyzedBytes", String.valueOf(snapshot.getAnalyzedBytes()));
         addColumn(put, HBaseSchema.CF_STAT, "durationMs", String.valueOf(snapshot.getDurationMs()));
         addColumn(put, HBaseSchema.CF_STAT, "levelCounts", toJson(snapshot.getLevelCounts()));
+        if (snapshot.getBucketMinutes() != null) {
+            addColumn(put, HBaseSchema.CF_STAT, "bucketMinutes", String.valueOf(snapshot.getBucketMinutes()));
+        }
+        addColumn(put, HBaseSchema.CF_STAT, "timestampZone", snapshot.getTimestampZone());
+        if (snapshot.getTimeSeries() != null) {
+            addColumn(put, HBaseSchema.CF_STAT, "timeSeries", toJson(snapshot.getTimeSeries()));
+        }
+        if (snapshot.getParseStats() != null) {
+            addColumn(put, HBaseSchema.CF_STAT, "parseStats", toJson(snapshot.getParseStats()));
+        }
         addColumn(put, HBaseSchema.CF_STAT, "capturedAt", Instant.ofEpochMilli(timestamp).toString());
         executePut(HBaseSchema.logLevelStatTable(properties.getNamespace()), put);
     }

@@ -10,8 +10,8 @@
           <span v-if="submitting" class="loading-spinner" aria-hidden="true"></span>
           {{ submitting ? '提交中…' : '提交 Spark 作业' }}
         </button>
-        <button type="button" class="ghost-button" :disabled="loadingList" @click="refreshJobs">
-          {{ loadingList ? '刷新中…' : '刷新作业' }}
+        <button type="button" class="ghost-button" :disabled="loadingList || !selectedJobId" @click="refreshJobs">
+          {{ loadingList ? '刷新中…' : '刷新当前作业' }}
         </button>
       </div>
     </div>
@@ -19,6 +19,292 @@
     <div class="selected-path">
       <span>当前日志文件</span>
       <strong>{{ currentInputPath || '请先在上方选择 HDFS 日志文件' }}</strong>
+    </div>
+  </section>
+
+  <section v-if="currentInputPath" class="panel">
+    <div class="panel-heading">
+      <h2>分析历史</h2>
+      <div class="step-actions">
+        <span>{{ historyLoading || loadingList ? '读取中…' : `${unifiedHistoryRows.length} 条记录` }}</span>
+        <button type="button" class="mini-button" :disabled="historyLoading || loadingList" @click="refreshHistory">
+          {{ historyLoading || loadingList ? '刷新中…' : '刷新历史' }}
+        </button>
+      </div>
+    </div>
+
+    <p v-if="historyError" class="notice notice--error">{{ historyError }}</p>
+
+    <section v-if="selectedJob" class="history-detail-card">
+      <div class="history-detail-header">
+        <div>
+          <h3>作业详情</h3>
+          <span>{{ selectedJob.jobId }}</span>
+        </div>
+        <div class="history-detail-actions">
+          <span class="status-pill" :data-status="selectedJob.status">{{ selectedJob.status }}</span>
+          <button type="button" class="mini-button" @click="clearHistoryDetail">返回历史列表</button>
+        </div>
+      </div>
+      <dl class="key-value-list">
+        <div>
+          <dt>YARN 应用</dt>
+          <dd>{{ selectedJob.yarnAppId ?? '—' }}</dd>
+        </div>
+        <div>
+          <dt>输入路径</dt>
+          <dd>{{ selectedJob.inputPath }}</dd>
+        </div>
+        <div>
+          <dt>输出路径</dt>
+          <dd>{{ selectedJob.outputPath }}</dd>
+        </div>
+        <div>
+          <dt>提交时间</dt>
+          <dd>{{ formatInstant(selectedJob.submittedAt) }}</dd>
+        </div>
+        <div>
+          <dt>启动时间</dt>
+          <dd>{{ selectedJob.startedAt ? formatInstant(selectedJob.startedAt) : '—' }}</dd>
+        </div>
+        <div>
+          <dt>结束时间</dt>
+          <dd>{{ selectedJob.finishedAt ? formatInstant(selectedJob.finishedAt) : '—' }}</dd>
+        </div>
+        <div>
+          <dt>耗时</dt>
+          <dd>{{ formatDuration(displayDuration(selectedJob)) }}</dd>
+        </div>
+        <div v-if="selectedJob.yarnState">
+          <dt>YARN 状态</dt>
+          <dd>{{ selectedJob.yarnState }}{{ selectedJob.yarnFinalStatus ? ` / ${selectedJob.yarnFinalStatus}` : '' }}</dd>
+        </div>
+        <div v-if="selectedJob.trackingUrl">
+          <dt>Tracking URL</dt>
+          <dd><a :href="selectedJob.trackingUrl" target="_blank" rel="noreferrer">{{ selectedJob.trackingUrl }}</a></dd>
+        </div>
+      </dl>
+      <p v-if="selectedJob.diagnosticMessage" class="notice notice--warning">
+        {{ selectedJob.diagnosticMessage }}
+      </p>
+      <p v-if="selectedJob.errorMessage" class="notice notice--error">
+        {{ selectedJob.errorMessage }}
+      </p>
+      <details v-if="selectedJob.stdoutTail" class="log-block">
+        <summary>stdout 最后 80 行</summary>
+        <pre>{{ selectedJob.stdoutTail }}</pre>
+      </details>
+      <details v-if="selectedJob.stderrTail" class="log-block">
+        <summary>stderr 最后 80 行</summary>
+        <pre>{{ selectedJob.stderrTail }}</pre>
+      </details>
+
+      <div v-if="resultError" class="notice notice--error result-error">
+        <span>{{ resultError }}</span>
+        <button type="button" class="mini-button" @click="retryLoadResult">重新读取结果</button>
+      </div>
+      <div v-else-if="selectedJob.status === 'FAILED'" class="empty-state">
+        作业执行失败，请查看上方错误信息。
+      </div>
+      <div v-else-if="selectedJob.status === 'TIMEOUT'" class="empty-state">
+        作业执行超时，后端已尝试停止 spark-submit/YARN 应用，请查看上方诊断信息。
+      </div>
+      <div v-else-if="selectedJob.status === 'CANCELLED'" class="empty-state">
+        作业已取消，不会读取 Spark 输出结果，也不会新增 HBase 分析记录。
+      </div>
+      <div v-else-if="selectedJob.status !== 'SUCCESS'" class="empty-state">
+        作业还在分析中，完成后可在这里查看结果。
+      </div>
+      <div v-else-if="loadingResult" class="empty-state">
+        正在读取 Spark 输出 JSON。
+      </div>
+      <div v-else-if="logLevelResult" class="result-content">
+        <div class="detail-overview-grid">
+          <article>
+            <span>总日志行数</span>
+            <strong>{{ totalLevelCount(logLevelResult.levelCounts) }}</strong>
+          </article>
+          <article>
+            <span>主导级别</span>
+            <strong>{{ dominantLevel(logLevelResult.levelCounts).level }}</strong>
+            <small>{{ dominantLevel(logLevelResult.levelCounts).count }} 条</small>
+          </article>
+          <article>
+            <span>分析耗时</span>
+            <strong>{{ formatDuration(logLevelResult.durationMs) }}</strong>
+          </article>
+          <article>
+            <span>时间分桶</span>
+            <strong>{{ logLevelResult.timeSeries.length || '—' }}</strong>
+            <small>{{ logLevelResult.timeSeries.length ? `${logLevelResult.bucketMinutes} 分钟/桶` : '无分桶明细' }}</small>
+          </article>
+        </div>
+        <div class="summary-block">
+          <h3>日志级别分布</h3>
+          <div class="level-distribution-list">
+            <div v-for="level in LEVELS" :key="level" class="level-distribution-row">
+              <div class="level-distribution-label">
+                <span class="level-dot" :style="{ backgroundColor: LEVEL_COLORS[level] }"></span>
+                <strong>{{ level }}</strong>
+                <span>{{ logLevelResult.levelCounts[level] ?? 0 }} 条</span>
+              </div>
+              <div class="level-bar-track">
+                <div
+                  class="level-bar-fill"
+                  :style="{
+                    width: `${levelPercent(logLevelResult.levelCounts, level)}%`,
+                    backgroundColor: LEVEL_COLORS[level],
+                  }"
+                ></div>
+              </div>
+              <span class="level-percent">{{ levelPercent(logLevelResult.levelCounts, level).toFixed(1) }}%</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="logLevelResult.parseStats" class="summary-block">
+          <h3>时间戳解析质量</h3>
+          <div class="parse-quality">
+            <div class="parse-quality-ring">
+              {{ parseSuccessPercent(logLevelResult).toFixed(1) }}%
+            </div>
+            <dl class="parse-stats-grid">
+              <div>
+                <dt>总行数</dt>
+                <dd>{{ logLevelResult.parseStats.totalLines }}</dd>
+              </div>
+              <div>
+                <dt>成功识别</dt>
+                <dd>{{ logLevelResult.parseStats.timestampMatchedLines }}</dd>
+              </div>
+              <div>
+                <dt>未识别</dt>
+                <dd>{{ logLevelResult.parseStats.timestampUnmatchedLines }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-else-if="historyDetailResult" class="history-detail-card">
+      <div class="history-detail-header">
+        <div>
+          <h3>历史分析详情</h3>
+          <span>{{ historyDetailResult.path }}</span>
+        </div>
+        <div class="history-detail-actions">
+          <span>HBase 快照 · {{ formatInstant(historyDetailResult.capturedAt) }}</span>
+          <button type="button" class="mini-button" @click="clearHistoryDetail">返回历史列表</button>
+        </div>
+      </div>
+      <div class="detail-overview-grid">
+        <article>
+          <span>总日志行数</span>
+          <strong>{{ totalLevelCount(historyDetailResult.levelCounts) }}</strong>
+        </article>
+        <article>
+          <span>主导级别</span>
+          <strong>{{ dominantLevel(historyDetailResult.levelCounts).level }}</strong>
+          <small>{{ dominantLevel(historyDetailResult.levelCounts).count }} 条</small>
+        </article>
+        <article>
+          <span>分析耗时</span>
+          <strong>{{ formatDuration(historyDetailResult.durationMs) }}</strong>
+        </article>
+        <article>
+          <span>分析来源</span>
+          <strong>{{ historyDetailResult.source === 'spark' ? 'Spark 作业' : historyDetailResult.source === 'online' ? '在线分析' : 'HBase' }}</strong>
+          <small>{{ historyDetailResult.fileSizeBytes ? formatBytes(historyDetailResult.fileSizeBytes) : historyDetailResult.analyzedBytes ? formatBytes(historyDetailResult.analyzedBytes) : '—' }}</small>
+        </article>
+      </div>
+      <div class="summary-block">
+        <h3>日志级别分布</h3>
+        <div class="level-distribution-list">
+          <div v-for="level in LEVELS" :key="level" class="level-distribution-row">
+            <div class="level-distribution-label">
+              <span class="level-dot" :style="{ backgroundColor: LEVEL_COLORS[level] }"></span>
+              <strong>{{ level }}</strong>
+              <span>{{ historyDetailResult.levelCounts[level] ?? 0 }} 条</span>
+            </div>
+            <div class="level-bar-track">
+              <div
+                class="level-bar-fill"
+                :style="{
+                  width: `${levelPercent(historyDetailResult.levelCounts, level)}%`,
+                  backgroundColor: LEVEL_COLORS[level],
+                }"
+              ></div>
+            </div>
+            <span class="level-percent">{{ levelPercent(historyDetailResult.levelCounts, level).toFixed(1) }}%</span>
+          </div>
+        </div>
+      </div>
+      <div v-if="historyDetailResult.parseStats" class="summary-block">
+        <h3>时间戳解析质量</h3>
+        <div class="parse-quality">
+          <div class="parse-quality-ring">
+            {{ parseSuccessPercent(historyDetailResult).toFixed(1) }}%
+          </div>
+          <dl class="parse-stats-grid">
+            <div>
+              <dt>总行数</dt>
+              <dd>{{ historyDetailResult.parseStats.totalLines }}</dd>
+            </div>
+            <div>
+              <dt>成功识别</dt>
+              <dd>{{ historyDetailResult.parseStats.timestampMatchedLines }}</dd>
+            </div>
+            <div>
+              <dt>未识别</dt>
+              <dd>{{ historyDetailResult.parseStats.timestampUnmatchedLines }}</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="(historyLoading || loadingList) && !unifiedHistoryRows.length" class="empty-state">
+      正在读取 Spark 作业状态和 HBase 分析历史。
+    </div>
+    <div v-else-if="!unifiedHistoryRows.length" class="empty-state">
+      暂无分析历史。提交 Spark 作业后会先显示作业状态；成功写入 HBase 后会保留为持久化分析记录。
+    </div>
+    <div v-else class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>作业ID</th>
+            <th>状态</th>
+            <th>输入路径</th>
+            <th>提交时间</th>
+            <th>耗时</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in unifiedHistoryRows" :key="row.id">
+            <td>{{ row.displayJobId }}</td>
+            <td><span class="status-pill" :data-status="row.status">{{ row.status }}</span></td>
+            <td class="path-cell">{{ row.inputPath }}</td>
+            <td>{{ formatInstant(row.submittedAt) }}</td>
+            <td>{{ formatDuration(row.durationMs) }}</td>
+            <td>
+              <button type="button" class="mini-button" @click="viewHistoryRow(row)">
+                {{ isHistoryRowSelected(row) ? '已查看' : row.kind === 'job' && row.job && isJobActive(row.job) ? '查看作业' : '查看详情' }}
+              </button>
+              <button
+                v-if="row.kind === 'job' && row.job && isJobActive(row.job)"
+                type="button"
+                class="mini-button mini-button--danger"
+                :disabled="cancelingJobId === row.job.jobId"
+                @click="cancelJob(row.job.jobId)"
+              >
+                {{ cancelingJobId === row.job.jobId ? '取消中…' : '取消' }}
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
@@ -34,220 +320,21 @@
       <p v-if="selectedJob?.outputPath" class="running-panel__path">
         结果输出目录：{{ selectedJob.outputPath }}
       </p>
-    </div>
-  </section>
-
-  <section class="panel">
-    <div class="panel-heading">
-      <h2>作业历史</h2>
-      <span>{{ jobs.length }} 条记录 · 自动刷新 5 秒</span>
-    </div>
-    <div v-if="!jobs.length" class="empty-state">
-      暂无作业记录，选择一个 HDFS 日志文件并提交 Spark 作业开始分析。
-    </div>
-    <div v-else class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Job ID</th>
-            <th>状态</th>
-            <th>YARN 应用</th>
-            <th>输入</th>
-            <th>输出</th>
-            <th>耗时</th>
-            <th>提交时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="job in jobs"
-            :key="job.jobId"
-            :class="{ selected: selectedJob?.jobId === job.jobId }"
-          >
-            <td>{{ shortJobId(job.jobId) }}</td>
-            <td>
-              <span class="status-pill" :data-status="job.status">{{ job.status }}</span>
-            </td>
-            <td>{{ job.yarnAppId ?? '—' }}</td>
-            <td class="path-cell">{{ job.inputPath }}</td>
-            <td class="path-cell">{{ job.outputPath }}</td>
-            <td>{{ formatDuration(displayDuration(job)) }}</td>
-            <td>{{ formatInstant(job.submittedAt) }}</td>
-            <td class="actions-cell">
-              <button type="button" class="mini-button" @click="selectJob(job.jobId)">
-                详情
-              </button>
-              <button
-                v-if="isJobActive(job)"
-                type="button"
-                class="mini-button mini-button--danger"
-                :disabled="cancelingJobId === job.jobId"
-                @click="cancelJob(job.jobId)"
-              >
-                {{ cancelingJobId === job.jobId ? '取消中…' : '取消' }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section v-if="selectedJob" class="panel">
-    <div class="panel-heading">
-      <h2>作业详情</h2>
-      <span>{{ selectedJob.jobId }}</span>
-    </div>
-    <dl class="key-value-list">
-      <div>
-        <dt>状态</dt>
-        <dd>{{ selectedJob.status }}</dd>
-      </div>
-      <div>
-        <dt>YARN 应用</dt>
-        <dd>{{ selectedJob.yarnAppId ?? '—' }}</dd>
-      </div>
-      <div>
-        <dt>输入路径</dt>
-        <dd>{{ selectedJob.inputPath }}</dd>
-      </div>
-      <div>
-        <dt>输出路径</dt>
-        <dd>{{ selectedJob.outputPath }}</dd>
-      </div>
-      <div>
-        <dt>提交时间</dt>
-        <dd>{{ formatInstant(selectedJob.submittedAt) }}</dd>
-      </div>
-      <div>
-        <dt>启动时间</dt>
-        <dd>{{ selectedJob.startedAt ? formatInstant(selectedJob.startedAt) : '—' }}</dd>
-      </div>
-      <div>
-        <dt>结束时间</dt>
-        <dd>{{ selectedJob.finishedAt ? formatInstant(selectedJob.finishedAt) : '—' }}</dd>
-      </div>
-      <div>
-        <dt>耗时</dt>
-        <dd>{{ formatDuration(displayDuration(selectedJob)) }}</dd>
-      </div>
-      <div v-if="selectedJob.lastUpdatedAt">
-        <dt>最后更新</dt>
-        <dd>{{ formatInstant(selectedJob.lastUpdatedAt) }}</dd>
-      </div>
-      <div v-if="selectedJob.lastLogAt">
-        <dt>最后日志</dt>
-        <dd>{{ formatInstant(selectedJob.lastLogAt) }}</dd>
-      </div>
-      <div v-if="selectedJob.yarnState">
-        <dt>YARN 状态</dt>
-        <dd>{{ selectedJob.yarnState }}{{ selectedJob.yarnFinalStatus ? ` / ${selectedJob.yarnFinalStatus}` : '' }}</dd>
-      </div>
-      <div v-if="selectedJob.trackingUrl">
-        <dt>Tracking URL</dt>
-        <dd><a :href="selectedJob.trackingUrl" target="_blank" rel="noreferrer">{{ selectedJob.trackingUrl }}</a></dd>
-      </div>
-    </dl>
-    <p v-if="selectedJob.diagnosticMessage" class="notice notice--warning">
-      {{ selectedJob.diagnosticMessage }}
-    </p>
-    <p v-if="selectedJob.errorMessage" class="notice notice--error">
-      {{ selectedJob.errorMessage }}
-    </p>
-    <details v-if="selectedJob.stdoutTail" class="log-block">
-      <summary>stdout 最后 80 行</summary>
-      <pre>{{ selectedJob.stdoutTail }}</pre>
-    </details>
-    <details v-if="selectedJob.stderrTail" class="log-block">
-      <summary>stderr 最后 80 行</summary>
-      <pre>{{ selectedJob.stderrTail }}</pre>
-    </details>
-  </section>
-
-  <section v-if="selectedJob" class="panel">
-    <div class="panel-heading">
-      <h2>日志分析结果</h2>
-      <span v-if="selectedJob.status === 'SUCCESS' && logLevelResult && isLegacyResult">
-        旧版结果 · 仅总量统计
-      </span>
-      <span v-else-if="selectedJob.status === 'SUCCESS' && logLevelResult">
-        总量统计 + {{ logLevelResult.bucketMinutes }} 分钟/桶趋势 · {{ logLevelResult.timestampZone ?? '默认时区' }}
-      </span>
-      <span v-else>当前选中作业结果</span>
-    </div>
-
-
-    <div v-if="resultError" class="notice notice--error result-error">
-      <span>{{ resultError }}</span>
-      <button type="button" class="mini-button" @click="retryLoadResult">重新读取结果</button>
-    </div>
-    <div v-else-if="selectedJob.status === 'FAILED'" class="empty-state">
-      作业执行失败，请查看作业详情中的错误信息。
-    </div>
-    <div v-else-if="selectedJob.status === 'TIMEOUT'" class="empty-state">
-      作业执行超时，后端已尝试停止 spark-submit/YARN 应用，请查看作业详情中的诊断信息。
-    </div>
-    <div v-else-if="selectedJob.status === 'CANCELLED'" class="empty-state">
-      作业已取消，不会读取 Spark 输出结果。
-    </div>
-    <div v-else-if="selectedJob.status !== 'SUCCESS'" class="empty-state">
-      作业未完成，暂不读取结果。Spark 作业成功后会展示日志事件时间折线图。
-    </div>
-    <div v-else-if="loadingResult" class="empty-state">
-      正在读取 Spark 输出 JSON。
-    </div>
-    <div v-else-if="!logLevelResult" class="empty-state">
-      请选择成功完成的 Spark 作业查看结果。
-    </div>
-    <div v-else class="result-content">
-      <div v-if="logLevelResult.timeSeries.length" class="chart-card">
-        <EChartPanel :option="timeSeriesChartOption" label="日志级别按事件时间分桶趋势图" />
-      </div>
-      <div v-else-if="isLegacyResult" class="empty-state">
-        当前选中的作业是旧版 Spark 输出，只包含整份日志级别总量，没有 timeSeries 和 parseStats。请使用最新 spark-jobs jar 重新提交作业，才会生成时间分桶趋势。
-      </div>
-      <div v-else class="empty-state">
-        作业已完成，但未能从日志内容中识别时间戳，请确认日志行包含 yyyy-MM-dd HH:mm:ss 或 ISO-8601 时间。
-      </div>
-
-      <div class="summary-block">
-        <h3>整份日志级别总量</h3>
-        <div class="level-summary-grid">
-          <article v-for="level in LEVELS" :key="level" class="level-summary-card">
-            <span>{{ level }}</span>
-            <strong>{{ logLevelResult.levelCounts[level] ?? 0 }}</strong>
-          </article>
-        </div>
-      </div>
-
-      <div v-if="logLevelResult.parseStats" class="summary-block">
-        <h3>时间戳解析统计</h3>
-        <dl class="parse-stats-grid">
-          <div>
-            <dt>总行数</dt>
-            <dd>{{ logLevelResult.parseStats.totalLines }}</dd>
-          </div>
-          <div>
-            <dt>成功识别</dt>
-            <dd>{{ logLevelResult.parseStats.timestampMatchedLines }}</dd>
-          </div>
-          <div>
-            <dt>未识别</dt>
-            <dd>{{ logLevelResult.parseStats.timestampUnmatchedLines }}</dd>
-          </div>
-        </dl>
-        <p v-if="logLevelResult.parseStats.timestampUnmatchedLines" class="notice notice--warning">
-          部分日志未识别时间戳，已计入总量统计，但不会进入时间分桶趋势图。
-        </p>
-      </div>
+      <button
+        v-if="selectedJob && isJobActive(selectedJob)"
+        type="button"
+        class="mini-button mini-button--danger running-panel__cancel"
+        :disabled="cancelingJobId === selectedJob.jobId"
+        @click="cancelJob(selectedJob.jobId)"
+      >
+        {{ cancelingJobId === selectedJob.jobId ? '取消中…' : '取消作业' }}
+      </button>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { EChartsOption } from 'echarts'
 import {
   cancelSparkJob,
   getSparkJob,
@@ -256,8 +343,10 @@ import {
   submitLogLevelJob,
 } from '@/features/spark-jobs/api/sparkApi'
 import type { SparkJobResponse, SparkLogLevelResult } from '@/features/spark-jobs/types/spark'
+import { getHistory } from '@/features/metadata-history/api/metadataHistoryApi'
+import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
 import { getErrorMessage } from '@/shared/api/request'
-import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
+import { formatBytes } from '@/shared/utils/storageFormat'
 
 const props = defineProps<{
   path: string
@@ -286,6 +375,11 @@ const logLevelResult = ref<SparkLogLevelResult | null>(null)
 const loadedResultJobId = ref<string | null>(null)
 const attemptedResultJobId = ref<string | null>(null)
 const cancelingJobId = ref<string | null>(null)
+const historyLoading = ref(false)
+const historyError = ref('')
+const historyRecords = ref<MetadataHistoryEntry[]>([])
+const selectedHistoryRowKey = ref<string | null>(null)
+const historyDetailResult = ref<SparkLogLevelResult | null>(null)
 
 const selectedJob = computed(
   () => jobs.value.find((item) => item.jobId === selectedJobId.value) ?? null,
@@ -297,32 +391,49 @@ const isLegacyResult = computed(
   () => Boolean(logLevelResult.value) && !logLevelResult.value?.parseStats && !logLevelResult.value?.timeSeries.length,
 )
 
-const timeSeriesChartOption = computed<EChartsOption>(() => {
-  const points = logLevelResult.value?.timeSeries ?? []
-  return {
-    color: LEVELS.map((level) => LEVEL_COLORS[level]),
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0, data: [...LEVELS] },
-    grid: { top: 52, left: 48, right: 24, bottom: 64 },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: points.map((point) => formatInstant(point.bucketStart)),
-      axisLabel: { rotate: 25 },
-    },
-    yAxis: {
-      type: 'value',
-      minInterval: 1,
-      splitLine: { lineStyle: { color: '#e2e8f0' } },
-    },
-    series: LEVELS.map((level) => ({
-      name: level,
-      type: 'line' as const,
-      smooth: true,
-      symbol: 'circle',
-      data: points.map((point) => point.levelCounts[level] ?? 0),
-    })),
+interface UnifiedHistoryRow {
+  id: string
+  kind: 'job' | 'hbase'
+  displayJobId: string
+  status: string
+  inputPath: string
+  submittedAt: string
+  durationMs: number
+  job?: SparkJobResponse
+  hbaseEntry?: MetadataHistoryEntry
+}
+
+const unifiedHistoryRows = computed(() => {
+  const rows: UnifiedHistoryRow[] = []
+
+  const pathJobs = jobs.value.filter(j => j.inputPath === currentInputPath.value)
+  for (const job of pathJobs) {
+    rows.push({
+      id: `job-${job.jobId}`,
+      kind: 'job',
+      displayJobId: shortJobId(job.jobId),
+      status: job.status,
+      inputPath: job.inputPath,
+      submittedAt: job.submittedAt,
+      durationMs: displayDuration(job),
+      job,
+    })
   }
+
+  for (const entry of historyRecords.value) {
+    rows.push({
+      id: `hbase-${entry.rowKey}`,
+      kind: 'hbase',
+      displayJobId: shortJobId(entry.rowKey),
+      status: 'SUCCESS',
+      inputPath: entry.fields.path || entry.path,
+      submittedAt: entry.capturedAt,
+      durationMs: Number(entry.fields.durationMs ?? 0),
+      hbaseEntry: entry,
+    })
+  }
+
+  return rows.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
 })
 
 let timer: number | null = null
@@ -371,6 +482,57 @@ async function refreshJobs() {
     errorMessage.value = getErrorMessage(error)
   } finally {
     loadingList.value = false
+  }
+}
+
+async function refreshHistory() {
+  await Promise.all([refreshJobs(), loadHBaseHistory()])
+}
+
+function viewHistoryRow(row: UnifiedHistoryRow) {
+  if (row.kind === 'job' && row.job) {
+    selectedJobId.value = row.job.jobId
+    selectedHistoryRowKey.value = null
+    historyDetailResult.value = null
+    resetResult()
+    void refreshJobs()
+  } else if (row.kind === 'hbase' && row.hbaseEntry) {
+    selectedJobId.value = null
+    selectedHistoryRowKey.value = row.hbaseEntry.rowKey
+    historyDetailResult.value = historyEntryToResult(row.hbaseEntry)
+    resetResult()
+  }
+}
+
+function isHistoryRowSelected(row: UnifiedHistoryRow) {
+  if (row.kind === 'job') {
+    return selectedJobId.value === row.job?.jobId
+  } else {
+    return selectedHistoryRowKey.value === row.hbaseEntry?.rowKey
+  }
+}
+
+function clearHistoryDetail() {
+  selectedJobId.value = null
+  selectedHistoryRowKey.value = null
+  historyDetailResult.value = null
+  resetResult()
+}
+
+async function loadHBaseHistory() {
+  if (!currentInputPath.value) {
+    historyRecords.value = []
+    return
+  }
+  historyLoading.value = true
+  historyError.value = ''
+  try {
+    historyRecords.value = await getHistory('log', currentInputPath.value, 20)
+  } catch (error) {
+    historyRecords.value = []
+    historyError.value = getErrorMessage(error)
+  } finally {
+    historyLoading.value = false
   }
 }
 
@@ -439,6 +601,112 @@ function displayDuration(job: SparkJobResponse) {
   return job.durationMs || job.elapsedMs || 0
 }
 
+function selectHistoryDetail(entry: MetadataHistoryEntry) {
+  selectedJobId.value = null
+  selectedHistoryRowKey.value = entry.rowKey
+  historyDetailResult.value = historyEntryToResult(entry)
+  resetResult()
+}
+
+function historyEntryToResult(entry: MetadataHistoryEntry): SparkLogLevelResult {
+  const levelCounts = fillLevelCounts(parseLevelCounts(entry.fields.levelCounts))
+  return normalizeLogLevelResult({
+    path: entry.fields.path || entry.path,
+    source: entry.fields.source || 'hbase',
+    levelCounts,
+    bucketMinutes: Number(entry.fields.bucketMinutes || 1),
+    timestampZone: entry.fields.timestampZone || 'Asia/Shanghai',
+    timeSeries: parseTimeSeries(entry.fields.timeSeries),
+    parseStats: parseStats(entry.fields.parseStats, levelCounts),
+    durationMs: Number(entry.fields.durationMs || 0),
+    capturedAt: entry.fields.capturedAt || entry.capturedAt,
+  })
+}
+
+function parseTimeSeries(value: string | undefined): SparkLogLevelResult['timeSeries'] {
+  if (!value) return []
+  try {
+    const parsed = JSON.parse(value) as Array<{ bucketStart?: string; levelCounts?: Record<string, unknown> }>
+    if (!Array.isArray(parsed)) return []
+    return parsed
+      .filter((point) => point.bucketStart)
+      .map((point) => ({
+        bucketStart: point.bucketStart as string,
+        levelCounts: fillLevelCounts(point.levelCounts),
+      }))
+  } catch {
+    return []
+  }
+}
+
+function parseStats(value: string | undefined, levelCounts: Record<string, number>) {
+  if (value) {
+    try {
+      const parsed = JSON.parse(value) as { totalLines?: number; timestampMatchedLines?: number; timestampUnmatchedLines?: number }
+      if (parsed && typeof parsed === 'object') {
+        return {
+          totalLines: Number(parsed.totalLines || 0),
+          timestampMatchedLines: Number(parsed.timestampMatchedLines || 0),
+          timestampUnmatchedLines: Number(parsed.timestampUnmatchedLines || 0),
+        }
+      }
+    } catch {
+      // Fall back to totals below.
+    }
+  }
+  const totalLines = Object.values(levelCounts).reduce((sum, count) => sum + count, 0)
+  return {
+    totalLines,
+    timestampMatchedLines: totalLines,
+    timestampUnmatchedLines: 0,
+  }
+}
+
+function totalLevelCount(levelCounts: Record<string, number>) {
+  return LEVELS.reduce((sum, level) => sum + (levelCounts[level] ?? 0), 0)
+}
+
+function dominantLevel(levelCounts: Record<string, number>) {
+  return LEVELS.reduce(
+    (dominant, level) => {
+      const count = levelCounts[level] ?? 0
+      return count > dominant.count ? { level, count } : dominant
+    },
+    { level: '—', count: 0 } as { level: string; count: number },
+  )
+}
+
+function levelPercent(levelCounts: Record<string, number>, level: string) {
+  const total = totalLevelCount(levelCounts)
+  if (!total) return 0
+  return ((levelCounts[level] ?? 0) / total) * 100
+}
+
+function parseSuccessPercent(result: SparkLogLevelResult) {
+  const stats = result.parseStats
+  if (!stats?.totalLines) return 0
+  return (stats.timestampMatchedLines / stats.totalLines) * 100
+}
+
+function levelCount(entry: MetadataHistoryEntry, level: string) {
+  return parseLevelCounts(entry.fields.levelCounts)[level] ?? 0
+}
+
+function parseLevelCounts(value: string | undefined) {
+  if (!value) return {}
+  try {
+    const parsed = JSON.parse(value) as Record<string, number>
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function formatHistoryBytes(value: string | undefined) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed > 0 ? formatBytes(parsed) : '—'
+}
+
 function resetResult() {
   logLevelResult.value = null
   loadedResultJobId.value = null
@@ -458,9 +726,10 @@ function normalizeLogLevelResult(result: SparkLogLevelResult): SparkLogLevelResu
   }
 }
 
-function fillLevelCounts(counts: Record<string, number> | undefined) {
+function fillLevelCounts(counts: Record<string, unknown> | undefined) {
   return LEVELS.reduce<Record<string, number>>((normalized, level) => {
-    normalized[level] = counts?.[level] ?? 0
+    const value = Number(counts?.[level] ?? 0)
+    normalized[level] = Number.isFinite(value) ? value : 0
     return normalized
   }, {})
 }
@@ -499,12 +768,17 @@ watch(
   (value) => {
     currentInputPath.value = normalizePath(value)
     errorMessage.value = ''
+    historyError.value = ''
+    selectedJobId.value = null
+    selectedHistoryRowKey.value = null
+    historyDetailResult.value = null
     resetResult()
+    void refreshHistory()
   },
 )
 
 onMounted(() => {
-  void refreshJobs()
+  void refreshHistory()
   timer = window.setInterval(refreshJobs, REFRESH_INTERVAL_MS)
 })
 
@@ -578,6 +852,21 @@ onBeforeUnmount(() => {
   font-weight: 900;
   word-break: break-all;
 }
+.running-panel__cancel {
+  margin-top: 10px;
+}
+.job-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.job-detail-actions span {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 800;
+}
 .path-cell {
   max-width: 220px;
   overflow: hidden;
@@ -645,17 +934,124 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 14px;
 }
-.chart-card {
-  border: 1px solid #e2e8f0;
+.history-detail-card {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 18px;
+  border: 1px solid #bfdbfe;
+  border-radius: 16px;
+  padding: 18px;
+  background: linear-gradient(135deg, #eff6ff 0%, #ffffff 45%, #f8fafc 100%);
+}
+.history-detail-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: flex-start;
+}
+.history-detail-header h3 {
+  margin: 0 0 6px;
+  color: #0f172a;
+  font-size: 18px;
+}
+.history-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  align-items: center;
+}
+.history-detail-header > div:first-child span,
+.history-detail-actions span {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 800;
+  word-break: break-all;
+}
+.detail-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.detail-overview-grid article {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #dbeafe;
   border-radius: 14px;
   padding: 14px;
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.85);
 }
-.summary-block h3 {
-  margin: 0;
+.detail-overview-grid span,
+.detail-overview-grid small {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+}
+.detail-overview-grid strong {
   color: #0f172a;
-  font-size: 16px;
+  font-size: 24px;
+  font-weight: 950;
 }
+.level-distribution-list {
+  display: grid;
+  gap: 10px;
+}
+.level-distribution-row {
+  display: grid;
+  grid-template-columns: 190px minmax(160px, 1fr) 64px;
+  align-items: center;
+  gap: 12px;
+}
+.level-distribution-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #475569;
+}
+.level-distribution-label strong {
+  min-width: 52px;
+  color: #0f172a;
+}
+.level-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+.level-bar-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+.level-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+}
+.level-percent {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 900;
+  text-align: right;
+}
+.parse-quality {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 18px;
+  align-items: center;
+}
+.parse-quality-ring {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 999px;
+  border: 12px solid #2563eb;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 20px;
+  font-weight: 950;
+}
+
 .level-summary-grid,
 .parse-stats-grid {
   display: grid;
