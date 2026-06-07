@@ -119,9 +119,10 @@ public class SparkJobServiceImpl implements SparkJobService {
 
         ensureYarnIsSafeToSubmit();
         Long maxBytes = normalizeMaxBytes(request.getMaxBytes());
+        boolean internal = request.getInternal() != null && request.getInternal();
 
         SparkJobRecord record = new SparkJobRecord(UUID.randomUUID().toString(), inputPath, outputPath, bucketMinutes,
-                maxBytes);
+                maxBytes, internal);
         record.updateDiagnostic("Spark job queued");
         jobs.put(record.jobId, record);
         executorService.submit(() -> runJob(record, writeToHBase));
@@ -336,10 +337,13 @@ public class SparkJobServiceImpl implements SparkJobService {
             record.yarnFinalStatus = textValue(app, "finalStatus");
             record.trackingUrl = textValue(app, "trackingUrl");
             String diagnostics = textValue(app, "diagnostics");
-            if (diagnostics != null && !diagnostics.trim().isEmpty()) {
-                record.updateDiagnostic(diagnostics.trim());
-            } else if (record.yarnState != null) {
-                record.updateDiagnostic("YARN state: " + record.yarnState);
+            // 只在作业未成功时更新诊断信息，避免成功后被YARN的中间状态覆盖
+            if (record.status != SparkJobStatus.SUCCESS) {
+                if (diagnostics != null && !diagnostics.trim().isEmpty()) {
+                    record.updateDiagnostic(diagnostics.trim());
+                } else if (record.yarnState != null) {
+                    record.updateDiagnostic("YARN state: " + record.yarnState);
+                }
             }
             if (finalPoll) {
                 LOG.info("Spark job {} final YARN state {} / {}", record.jobId, record.yarnState, record.yarnFinalStatus);
@@ -664,6 +668,7 @@ public class SparkJobServiceImpl implements SparkJobService {
         private final String outputPath;
         private final int bucketMinutes;
         private final Long maxBytes;
+        private final boolean internal;
         private final Instant submittedAt = Instant.now();
         private final Deque<String> stdoutTailLines = new ArrayDeque<>();
         private volatile Instant startedAt;
@@ -682,12 +687,13 @@ public class SparkJobServiceImpl implements SparkJobService {
         private volatile Process process;
         private volatile boolean cancelRequested;
 
-        SparkJobRecord(String jobId, String inputPath, String outputPath, int bucketMinutes, Long maxBytes) {
+        SparkJobRecord(String jobId, String inputPath, String outputPath, int bucketMinutes, Long maxBytes, boolean internal) {
             this.jobId = jobId;
             this.inputPath = inputPath;
             this.outputPath = outputPath;
             this.bucketMinutes = bucketMinutes;
             this.maxBytes = maxBytes;
+            this.internal = internal;
         }
 
         private synchronized void appendStdout(String line) {
@@ -719,7 +725,7 @@ public class SparkJobServiceImpl implements SparkJobService {
             long elapsedMs = elapsedMs();
             return new SparkJobResponse(jobId, yarnAppId, status, inputPath, outputPath, submittedAt,
                     startedAt, finishedAt, durationMs, elapsedMs, lastUpdatedAt, lastLogAt, stdoutTail(), stderrTail,
-                    errorMessage, diagnosticMessage, yarnState, yarnFinalStatus, trackingUrl);
+                    errorMessage, diagnosticMessage, yarnState, yarnFinalStatus, trackingUrl, internal);
         }
 
         private long elapsedMs() {

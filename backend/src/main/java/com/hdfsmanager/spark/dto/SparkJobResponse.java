@@ -23,13 +23,14 @@ public class SparkJobResponse {
     private final String yarnState;
     private final String yarnFinalStatus;
     private final String trackingUrl;
+    private final boolean internal;
 
     public SparkJobResponse(String jobId, String yarnAppId, SparkJobStatus status, String inputPath,
                             String outputPath, Instant submittedAt, Instant startedAt, Instant finishedAt,
                             long durationMs, String stdoutTail, String stderrTail, String errorMessage) {
         this(jobId, yarnAppId, status, inputPath, outputPath, submittedAt, startedAt, finishedAt, durationMs,
                 durationMs, finishedAt != null ? finishedAt : startedAt, null, stdoutTail, stderrTail, errorMessage,
-                null, null, null, null);
+                null, null, null, null, false);
     }
 
     public SparkJobResponse(String jobId, String yarnAppId, SparkJobStatus status, String inputPath,
@@ -37,6 +38,16 @@ public class SparkJobResponse {
                             long durationMs, long elapsedMs, Instant lastUpdatedAt, Instant lastLogAt,
                             String stdoutTail, String stderrTail, String errorMessage, String diagnosticMessage,
                             String yarnState, String yarnFinalStatus, String trackingUrl) {
+        this(jobId, yarnAppId, status, inputPath, outputPath, submittedAt, startedAt, finishedAt, durationMs,
+                elapsedMs, lastUpdatedAt, lastLogAt, stdoutTail, stderrTail, errorMessage, diagnosticMessage,
+                yarnState, yarnFinalStatus, trackingUrl, false);
+    }
+
+    public SparkJobResponse(String jobId, String yarnAppId, SparkJobStatus status, String inputPath,
+                            String outputPath, Instant submittedAt, Instant startedAt, Instant finishedAt,
+                            long durationMs, long elapsedMs, Instant lastUpdatedAt, Instant lastLogAt,
+                            String stdoutTail, String stderrTail, String errorMessage, String diagnosticMessage,
+                            String yarnState, String yarnFinalStatus, String trackingUrl, boolean internal) {
         this.jobId = jobId;
         this.yarnAppId = yarnAppId;
         this.status = status;
@@ -56,6 +67,7 @@ public class SparkJobResponse {
         this.yarnState = yarnState;
         this.yarnFinalStatus = yarnFinalStatus;
         this.trackingUrl = trackingUrl;
+        this.internal = internal;
     }
 
     public String getJobId() { return jobId; }
@@ -77,4 +89,5 @@ public class SparkJobResponse {
     public String getYarnState() { return yarnState; }
     public String getYarnFinalStatus() { return yarnFinalStatus; }
     public String getTrackingUrl() { return trackingUrl; }
+    public boolean isInternal() { return internal; }
 }

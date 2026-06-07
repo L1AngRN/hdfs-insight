@@ -95,7 +95,7 @@ class SparkJobServiceImplTest {
         SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
                 mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
         SparkJobServiceImpl.SparkJobRecord record = new SparkJobServiceImpl.SparkJobRecord(
-                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1, null);
+                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1, null, false);
 
         try {
             assertThat(service.buildSparkSubmitCommand(record, false)).contains("bucket.minutes=1");
@@ -113,7 +113,7 @@ class SparkJobServiceImplTest {
         SparkJobServiceImpl service = new SparkJobServiceImpl(sparkProperties, hbasePropertiesProvider,
                 mock(HdfsFileSystemProvider.class), new NoOpExecutorService());
         SparkJobServiceImpl.SparkJobRecord record = new SparkJobServiceImpl.SparkJobRecord(
-                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1, 52428800L);
+                "job-1", "/course/logs/Zookeeper.log", "/course/spark-output/result.json", 1, 52428800L, false);
 
         try {
             assertThat(service.buildSparkSubmitCommand(record, false)).contains("max.bytes=52428800");

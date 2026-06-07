@@ -57,6 +57,11 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
 
     @Override
     public LogLevelAnalysisResponse analyzeLevels(String path, Long maxBytes, String sample) {
+        return analyzeLevels(path, maxBytes, sample, true);
+    }
+
+    @Override
+    public LogLevelAnalysisResponse analyzeLevels(String path, Long maxBytes, String sample, boolean persistToHBase) {
         String targetPath = requireHdfsPath(path, "HDFS log path must not be empty");
         String sampleMode = sample == null || sample.trim().isEmpty() ? "tail" : sample.trim().toLowerCase(Locale.ROOT);
         if (!"tail".equals(sampleMode)) {
@@ -100,7 +105,9 @@ public class LogAnalysisServiceImpl implements LogAnalysisService {
             long readDurationMs = System.currentTimeMillis() - startedAt;
             LOG.info("Log level single-machine HDFS read/analyze completed: path={}, analyzedBytes={}, durationMs={}",
                     targetPath, analyzedBytes, readDurationMs);
-            persistSnapshot(targetPath, status.getLen(), analyzedBytes, counts, readDurationMs);
+            if (persistToHBase) {
+                persistSnapshot(targetPath, status.getLen(), analyzedBytes, counts, readDurationMs);
+            }
             long totalDurationMs = System.currentTimeMillis() - startedAt;
             LOG.info("Log level single-machine analysis completed: path={}, analyzedBytes={}, readAnalyzeDurationMs={}, totalDurationMs={}",
                     targetPath, analyzedBytes, readDurationMs, totalDurationMs);

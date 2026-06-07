@@ -5,6 +5,7 @@ export interface SparkJobRequest {
   outputPath: string
   writeToHBase?: boolean
   bucketMinutes?: number
+  internal?: boolean
 }
 
 export interface SparkJobResponse {
@@ -27,6 +28,7 @@ export interface SparkJobResponse {
   trackingUrl?: string | null
   stdoutTail?: string | null
   stderrTail?: string | null
+  internal?: boolean
 }
 
 export interface SparkLogLevelBucketPoint {

@@ -7,6 +7,7 @@ public class SparkJobRequest {
     private Boolean writeToHBase;
     private Integer bucketMinutes;
     private Long maxBytes;
+    private Boolean internal;
 
     public String getInputPath() {
         return inputPath;
@@ -46,5 +47,13 @@ public class SparkJobRequest {
 
     public void setMaxBytes(Long maxBytes) {
         this.maxBytes = maxBytes;
+    }
+
+    public Boolean getInternal() {
+        return internal;
+    }
+
+    public void setInternal(Boolean internal) {
+        this.internal = internal;
     }
 }

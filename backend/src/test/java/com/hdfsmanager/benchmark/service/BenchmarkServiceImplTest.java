@@ -284,6 +284,12 @@ class BenchmarkServiceImplTest {
             calls.incrementAndGet();
             return logResponse();
         }
+
+        @Override
+        public LogLevelAnalysisResponse analyzeLevels(String path, Long maxBytes, String sample, boolean persistToHBase) {
+            calls.incrementAndGet();
+            return logResponse();
+        }
     }
 
     private static final class ManualExecutorService extends AbstractExecutorService {

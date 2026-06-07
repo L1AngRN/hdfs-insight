@@ -406,7 +406,8 @@ interface UnifiedHistoryRow {
 const unifiedHistoryRows = computed(() => {
   const rows: UnifiedHistoryRow[] = []
 
-  const pathJobs = jobs.value.filter(j => j.inputPath === currentInputPath.value)
+  // 只显示非内部作业（排除性能对比的作业）
+  const pathJobs = jobs.value.filter(j => j.inputPath === currentInputPath.value && !j.internal)
   for (const job of pathJobs) {
     rows.push({
       id: `job-${job.jobId}`,

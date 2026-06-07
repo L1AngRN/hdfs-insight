@@ -218,7 +218,7 @@ public class BenchmarkServiceImpl implements BenchmarkService {
         long startedAt = System.currentTimeMillis();
         LOG.info("Benchmark single-machine stage started: path={}, maxBytes={}", inputPath, maxBytes);
         try {
-            LogLevelAnalysisResponse response = logAnalysisService.analyzeLevels(inputPath, maxBytes, "tail");
+            LogLevelAnalysisResponse response = logAnalysisService.analyzeLevels(inputPath, maxBytes, "tail", false);
             long durationMs = System.currentTimeMillis() - startedAt;
             LOG.info("Benchmark single-machine stage completed: path={}, analyzedBytes={}, durationMs={}",
                     inputPath, response.getAnalyzedBytes(), durationMs);
@@ -266,7 +266,10 @@ public class BenchmarkServiceImpl implements BenchmarkService {
         SparkJobRequest sparkRequest = new SparkJobRequest();
         sparkRequest.setInputPath(sparkInputPath);
         sparkRequest.setOutputPath(outputPath);
+        // 性能对比的Spark作业不应保存到日志分析历史记录表
         sparkRequest.setWriteToHBase(Boolean.FALSE);
+        // 标记为内部作业，不在日志分析的作业列表中显示
+        sparkRequest.setInternal(Boolean.TRUE);
         if (sample.analyzedBytes > 0) {
             sparkRequest.setMaxBytes(sample.analyzedBytes);
         }
