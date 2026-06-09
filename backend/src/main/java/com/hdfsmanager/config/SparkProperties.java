@@ -29,6 +29,8 @@ public class SparkProperties {
     @NotBlank
     private String logLevelJobClass = "com.hdfsmanager.spark.LogLevelAnalysisJob";
 
+    private String defaultOutputDir = "/course/spark-output/loglevel";
+
     private int numExecutors = 2;
 
     private String executorMemory = "1g";
@@ -37,7 +39,31 @@ public class SparkProperties {
 
     private String driverMemory = "1g";
 
-    private String yarnRestUrl = "http://master:8088";
+    private String executorMemoryOverhead = "128m";
+
+    private String driverMemoryOverhead = "128m";
+
+    private int yarnMaxAppAttempts = 1;
+
+    private String yarnArchive;
+
+    private String yarnRestUrl = "http://localhost:8088";
+
+    private long jobTimeoutMs = 10L * 60L * 1000L;
+
+    private long benchmarkMaxBytes = 1L * 1024L * 1024L;
+
+    private boolean requireYarnHealthy = true;
+
+    private int maxRunningApplications = 0;
+
+    private long yarnNodeStaleMs = 180_000L;
+
+    private long processDestroyGraceMs = 5000L;
+
+    private boolean killYarnOnTimeout = true;
+
+    private int executorThreads = 2;
 
     @NotBlank
     private String submitMode = "local";
@@ -100,6 +126,14 @@ public class SparkProperties {
         this.logLevelJobClass = logLevelJobClass;
     }
 
+    public String getDefaultOutputDir() {
+        return defaultOutputDir;
+    }
+
+    public void setDefaultOutputDir(String defaultOutputDir) {
+        this.defaultOutputDir = defaultOutputDir;
+    }
+
     public int getNumExecutors() {
         return numExecutors;
     }
@@ -132,12 +166,108 @@ public class SparkProperties {
         this.driverMemory = driverMemory;
     }
 
+    public String getExecutorMemoryOverhead() {
+        return executorMemoryOverhead;
+    }
+
+    public void setExecutorMemoryOverhead(String executorMemoryOverhead) {
+        this.executorMemoryOverhead = executorMemoryOverhead;
+    }
+
+    public String getDriverMemoryOverhead() {
+        return driverMemoryOverhead;
+    }
+
+    public void setDriverMemoryOverhead(String driverMemoryOverhead) {
+        this.driverMemoryOverhead = driverMemoryOverhead;
+    }
+
+    public int getYarnMaxAppAttempts() {
+        return yarnMaxAppAttempts;
+    }
+
+    public void setYarnMaxAppAttempts(int yarnMaxAppAttempts) {
+        this.yarnMaxAppAttempts = yarnMaxAppAttempts;
+    }
+
+    public String getYarnArchive() {
+        return yarnArchive;
+    }
+
+    public void setYarnArchive(String yarnArchive) {
+        this.yarnArchive = yarnArchive;
+    }
+
     public String getYarnRestUrl() {
         return yarnRestUrl;
     }
 
     public void setYarnRestUrl(String yarnRestUrl) {
         this.yarnRestUrl = yarnRestUrl;
+    }
+
+    public long getJobTimeoutMs() {
+        return jobTimeoutMs;
+    }
+
+    public void setJobTimeoutMs(long jobTimeoutMs) {
+        this.jobTimeoutMs = jobTimeoutMs;
+    }
+
+    public long getBenchmarkMaxBytes() {
+        return benchmarkMaxBytes;
+    }
+
+    public void setBenchmarkMaxBytes(long benchmarkMaxBytes) {
+        this.benchmarkMaxBytes = benchmarkMaxBytes;
+    }
+
+    public boolean isRequireYarnHealthy() {
+        return requireYarnHealthy;
+    }
+
+    public void setRequireYarnHealthy(boolean requireYarnHealthy) {
+        this.requireYarnHealthy = requireYarnHealthy;
+    }
+
+    public int getMaxRunningApplications() {
+        return maxRunningApplications;
+    }
+
+    public void setMaxRunningApplications(int maxRunningApplications) {
+        this.maxRunningApplications = maxRunningApplications;
+    }
+
+    public long getYarnNodeStaleMs() {
+        return yarnNodeStaleMs;
+    }
+
+    public void setYarnNodeStaleMs(long yarnNodeStaleMs) {
+        this.yarnNodeStaleMs = yarnNodeStaleMs;
+    }
+
+    public long getProcessDestroyGraceMs() {
+        return processDestroyGraceMs;
+    }
+
+    public void setProcessDestroyGraceMs(long processDestroyGraceMs) {
+        this.processDestroyGraceMs = processDestroyGraceMs;
+    }
+
+    public boolean isKillYarnOnTimeout() {
+        return killYarnOnTimeout;
+    }
+
+    public void setKillYarnOnTimeout(boolean killYarnOnTimeout) {
+        this.killYarnOnTimeout = killYarnOnTimeout;
+    }
+
+    public int getExecutorThreads() {
+        return executorThreads;
+    }
+
+    public void setExecutorThreads(int executorThreads) {
+        this.executorThreads = executorThreads;
     }
 
     public String getSubmitMode() {

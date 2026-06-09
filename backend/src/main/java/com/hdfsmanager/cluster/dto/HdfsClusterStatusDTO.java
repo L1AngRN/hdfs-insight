@@ -12,18 +12,21 @@ public class HdfsClusterStatusDTO {
     private final String user;
     private final String nameNodeUri;
     private final StorageSummaryDTO storage;
+    private final NameNodeMetadataDTO nameNodeMetadata;
     private final int liveDataNodeCount;
     private final int deadDataNodeCount;
     private final List<DataNodeInfoDTO> dataNodes;
     private final Instant collectedAt;
 
     public HdfsClusterStatusDTO(String defaultFs, String user, String nameNodeUri, StorageSummaryDTO storage,
+                                NameNodeMetadataDTO nameNodeMetadata,
                                 int liveDataNodeCount, int deadDataNodeCount,
                                 List<DataNodeInfoDTO> dataNodes, Instant collectedAt) {
         this.defaultFs = defaultFs;
         this.user = user;
         this.nameNodeUri = nameNodeUri;
         this.storage = storage;
+        this.nameNodeMetadata = nameNodeMetadata;
         this.liveDataNodeCount = liveDataNodeCount;
         this.deadDataNodeCount = deadDataNodeCount;
         this.dataNodes = dataNodes;
@@ -44,6 +47,10 @@ public class HdfsClusterStatusDTO {
 
     public StorageSummaryDTO getStorage() {
         return storage;
+    }
+
+    public NameNodeMetadataDTO getNameNodeMetadata() {
+        return nameNodeMetadata;
     }
 
     public int getLiveDataNodeCount() {

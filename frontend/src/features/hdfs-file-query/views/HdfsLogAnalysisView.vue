@@ -1,95 +1,92 @@
-﻿<template>
+<template>
   <section class="query-page">
     <div class="query-hero">
       <div>
-        <span class="eyebrow">C 组 · Log Analysis</span>
-        <h1>日志尾部采样分析</h1>
-        <p>独立于文件浏览模块，只读取日志尾部 N MB 并通过正则统计 INFO、WARN、ERROR、DEBUG、TRACE 等级。</p>
+        <span class="eyebrow">Log Analysis</span>
+        <h1>日志分析</h1>
+        <p>
+          从 HDFS 选择日志文件后提交 Spark on YARN 分布式分析，统计 INFO、WARN、ERROR、DEBUG
+          等日志级别数量，并可保存分析历史记录。
+        </p>
       </div>
-      <div class="principle-card"><strong>内容边界</strong><span>不支持压缩、列式和二进制文件；大文件默认尾部采样。</span></div>
+      <div class="principle-card">
+        <strong>Spark 分布式</strong>
+        <span>读取完整日志文件，结果写入 HDFS 输出目录；勾选保存后可在当前页面查看历史分析记录。</span>
+      </div>
     </div>
 
-    <div class="toolbar-card log-toolbar">
-      <label>日志路径<input v-model="pathInput" placeholder="/course/logs/Zookeeper.log" /></label>
-      <label>最大采样字节<input v-model.number="maxBytes" type="number" min="1024" /></label>
-      <button :disabled="loading" @click="loadAnalysis">{{ loading ? '分析中...' : '开始日志分析' }}</button>
-    </div>
+    <HdfsPathPicker
+      :model-value="normalizedPath"
+      eyebrow="Step 1"
+      mode="file"
+      title="选择 HDFS 日志文件"
+      description="请选择已经上传到 HDFS 的 .log 或 .txt 文件。选择后在下方提交 Spark 分析任务。"
+      start-path="/course/logs"
+      :accepted-extensions="LOG_FILE_EXTENSIONS"
+      placeholder="尚未选择日志文件"
+      @update:model-value="handlePickerPathChange"
+    />
 
-    <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
-    <p v-if="analysis && !analysis.formatMatched" class="notice notice--warn">未匹配到标准日志级别格式，结果主要归入 OTHER。</p>
-
-    <div v-if="analysis" class="summary-grid">
-      <article class="metric-card"><span>文件大小</span><strong>{{ formatBytes(analysis.fileSizeBytes) }}</strong></article>
-      <article class="metric-card"><span>采样大小</span><strong>{{ formatBytes(analysis.analyzedBytes) }}</strong></article>
-      <article class="metric-card"><span>起始偏移</span><strong>{{ analysis.sampleStartOffset }}</strong></article>
-      <article class="metric-card"><span>采样模式</span><strong>{{ analysis.sampleMode }}</strong></article>
-    </div>
-
-    <div v-if="analysis" class="analysis-grid">
-      <section class="panel">
-        <div class="panel-heading"><h2>日志级别统计</h2><span>尾部样本</span></div>
-        <div class="bar-list">
-          <div v-for="level in analysis.levels" :key="level.level" class="bar-row">
-            <span>{{ level.level }}</span>
-            <div class="bar-track"><div class="bar-fill" :style="{ width: `${barWidth(level.count)}%` }"></div></div>
-            <strong>{{ level.count }}</strong>
-          </div>
-        </div>
-      </section>
-      <aside class="panel">
-        <div class="panel-heading"><h2>采样说明</h2><span>tail</span></div>
-        <dl class="key-value-list">
-          <div><dt>路径</dt><dd>{{ analysis.path }}</dd></div>
-          <div><dt>最大采样</dt><dd>{{ formatBytes(analysis.maxBytes) }}</dd></div>
-          <div><dt>格式匹配</dt><dd>{{ analysis.formatMatched ? '已匹配日志级别' : '未匹配标准格式' }}</dd></div>
-        </dl>
-      </aside>
-    </div>
+    <SparkLogLevelJobPanel :path="normalizedPath" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
-import { getLogLevelAnalysis } from '@/features/hdfs-file-query/api/fileQueryApi'
-import type { LogLevelAnalysis } from '@/features/hdfs-file-query/types/fileQuery'
-import { getErrorMessage } from '@/shared/api/request'
-import { formatBytes } from '@/shared/utils/storageFormat'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import SparkLogLevelJobPanel from '@/features/spark-jobs/components/SparkLogLevelJobPanel.vue'
+import HdfsPathPicker from '@/shared/components/hdfs/HdfsPathPicker.vue'
+
+const LOG_FILE_EXTENSIONS = ['.log', '.txt']
 
 const route = useRoute()
-const pathInput = ref((route.query.path as string | undefined) ?? '/course/logs/Zookeeper.log')
-const maxBytes = ref(5 * 1024 * 1024)
-const analysis = ref<LogLevelAnalysis | null>(null)
-const loading = ref(false)
-const errorMessage = ref('')
-const maxCount = computed(() => Math.max(1, ...(analysis.value?.levels.map((item) => item.count) ?? [0])))
+const router = useRouter()
 
-async function loadAnalysis() {
-  loading.value = true
-  errorMessage.value = ''
-  analysis.value = null
-  try {
-    analysis.value = await getLogLevelAnalysis(normalizePath(pathInput.value), maxBytes.value)
-  } catch (error) {
-    errorMessage.value = getErrorMessage(error)
-  } finally {
-    loading.value = false
-  }
+const selectedPath = ref(resolvePathQuery())
+const normalizedPath = computed(() => normalizePath(selectedPath.value))
+
+function handlePickerPathChange(value: string) {
+  selectedPath.value = normalizePath(value)
+  syncQuery()
 }
 
-function barWidth(count: number) {
-  return (count / maxCount.value) * 100
+function resolvePathQuery() {
+  const path = route.query.path
+  const inputPath = route.query.inputPath
+  if (typeof path === 'string' && path.trim()) return normalizePath(path)
+  if (typeof inputPath === 'string' && inputPath.trim()) return normalizePath(inputPath)
+  return ''
 }
 
 function normalizePath(value: string) {
-  const trimmed = value.trim() || '/'
-  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const normalized = trimmed.startsWith('/') || trimmed.startsWith('hdfs://') ? trimmed : `/${trimmed}`
+  return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
 }
 
-onMounted(loadAnalysis)
+function syncQuery() {
+  const nextQuery = {
+    ...route.query,
+    path: normalizedPath.value || undefined,
+    inputPath: undefined,
+    mode: undefined,
+  }
+
+  if (route.query.path === nextQuery.path && !route.query.inputPath && !route.query.mode) {
+    return
+  }
+
+  void router.replace({ path: '/log-analysis', query: nextQuery })
+}
+
+watch(
+  () => route.query,
+  () => {
+    const nextPath = resolvePathQuery()
+    if (normalizedPath.value !== nextPath) selectedPath.value = nextPath
+  },
+)
 </script>
 
 <style scoped src="./file-query.css"></style>
-<style scoped>
-.log-toolbar { grid-template-columns: minmax(0, 1fr) 180px auto; }
-</style>

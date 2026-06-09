@@ -1,36 +1,80 @@
 <template>
-  <section class="query-page">
+  <section class="query-page metadata-history-page">
     <div class="query-hero">
       <div>
-        <span class="eyebrow">E 组 · HBase History</span>
+        <span class="eyebrow">HBase History</span>
         <h1>分析历史趋势</h1>
-        <p>从 HBase 中按路径回溯历史快照（文件元数据 / 目录分析 / 日志级别），支持按时间倒序查看与趋势绘制。</p>
+        <p>
+          从 HBase 中按路径回溯日志级别分析快照，支持按时间倒序查看、趋势绘制和最近两次快照对比。
+        </p>
       </div>
       <div class="principle-card">
         <strong>RowKey 设计</strong>
-        <span>pathHash(4B) + reverseTimestamp(19D)，相同路径按时间倒序排列，可快速取出最近 N 次快照。</span>
+        <span
+          >pathHash(4B) + reverseTimestamp(19D)，相同路径按时间倒序排列，可快速取出最近 N
+          次快照。</span
+        >
       </div>
     </div>
 
-    <form class="toolbar-card history-toolbar" @submit.prevent="loadHistory">
-      <label>类别
-        <select v-model="form.category">
-          <option value="log">日志级别分析</option>
-          <option value="directory">目录分析</option>
-          <option value="file">文件元数据</option>
-        </select>
-      </label>
-      <label>HDFS 路径<input v-model="form.path" placeholder="/course/logs/Zookeeper.log" /></label>
-      <label>条数<input v-model.number="form.limit" type="number" min="1" max="200" /></label>
-      <button type="submit" :disabled="loading">{{ loading ? '查询中…' : '查询历史' }}</button>
+    <form class="panel history-query-panel" @submit.prevent="submitHistoryQuery">
+      <div class="panel-heading">
+        <div>
+          <h2>从 HDFS 选择路径</h2>
+          <p>{{ categoryConfig.description }}</p>
+        </div>
+        <span>{{ categoryConfig.label }}</span>
+      </div>
+
+      <div class="history-query-grid">
+        <label>查询条数<input v-model.number="form.limit" type="number" min="1" max="200" /></label>
+        <button class="mini-button history-query-button" type="submit" :disabled="loading || !form.path">
+          {{ loading ? '查询中…' : '查询历史' }}
+        </button>
+      </div>
+
+
+      <HdfsPathPicker
+        :model-value="form.path"
+        :mode="categoryConfig.pickerMode"
+        :title="`${categoryConfig.label}路径选择`"
+        :description="categoryConfig.description"
+        eyebrow="HDFS Picker"
+        :start-path="categoryConfig.startPath"
+        :accepted-extensions="categoryConfig.acceptedExtensions ?? []"
+        placeholder="尚未选择路径"
+        @update:model-value="handlePathSelected"
+      />
     </form>
 
     <p v-if="errorMessage" class="notice notice--error">{{ errorMessage }}</p>
-    <p v-if="!errorMessage && entries.length === 0 && !loading && queried" class="notice notice--warn">未在 HBase 中找到该路径的历史快照，请先执行至少一次分析。</p>
+    <p
+      v-if="!errorMessage && entries.length === 0 && !loading && queried"
+      class="notice notice--warn"
+    >
+      未在 HBase 中找到该路径的历史快照，请先执行至少一次分析。
+    </p>
+
+    <div v-if="comparisonResults.length" class="summary-grid history-comparison-grid">
+      <article
+        v-for="item in comparisonResults"
+        :key="item.key"
+        class="metric-card history-comparison-card"
+        :data-direction="item.direction"
+      >
+        <span>{{ item.label }}</span>
+        <strong>{{ item.latest }}</strong>
+        <small>{{ item.delta }}</small>
+        <em v-if="item.previousCapturedAt">上一快照：{{ formatHistoryDateTime(item.previousCapturedAt) }}</em>
+      </article>
+    </div>
 
     <section v-if="entries.length" class="panel">
       <div class="panel-heading">
-        <h2>趋势图</h2>
+        <div>
+          <h2>趋势图</h2>
+          <p>按采集时间从旧到新绘制，表格仍保留最新快照在前。</p>
+        </div>
         <span>{{ chartTitle }}</span>
       </div>
       <EChartPanel :option="chartOption" :label="chartTitle" />
@@ -38,7 +82,10 @@
 
     <section v-if="entries.length" class="panel">
       <div class="panel-heading">
-        <h2>历史快照</h2>
+        <div>
+          <h2>历史快照</h2>
+          <p>展示该路径已持久化到 HBase 的关键字段。</p>
+        </div>
         <span>{{ entries.length }} 条 · 时间倒序</span>
       </div>
       <div class="table-wrap">
@@ -47,14 +94,16 @@
             <tr>
               <th>时间</th>
               <th>路径</th>
-              <th v-for="col in keyColumns" :key="col">{{ col }}</th>
+              <th v-for="col in categoryConfig.columns" :key="col.key">{{ col.label }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="entry in entries" :key="entry.rowKey">
-              <td>{{ formatInstant(entry.capturedAt) }}</td>
-              <td class="path-cell">{{ entry.path }}</td>
-              <td v-for="col in keyColumns" :key="col">{{ formatField(entry.fields[col]) }}</td>
+              <td>{{ formatHistoryDateTime(entry.capturedAt) }}</td>
+              <td class="path-cell" :title="entry.path">{{ entry.path }}</td>
+              <td v-for="col in categoryConfig.columns" :key="col.key">
+                {{ formatHistoryValue(entry.fields[col.key], col.kind) }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -64,167 +113,277 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import type { EChartsOption } from 'echarts'
 import EChartPanel from '@/shared/components/chart/EChartPanel.vue'
+import HdfsPathPicker from '@/shared/components/hdfs/HdfsPathPicker.vue'
 import { getHistory } from '@/features/metadata-history/api/metadataHistoryApi'
-import type { HistoryCategory, MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
+import type { MetadataHistoryEntry } from '@/features/metadata-history/types/metadataHistory'
+import { HISTORY_CATEGORY_CONFIG } from '@/features/metadata-history/utils/metadataHistoryConfig'
+import {
+  DEFAULT_HISTORY_LIMIT,
+  buildComparisonResults,
+  formatHistoryDateTime,
+  formatHistoryValue,
+  normalizeLimit,
+  normalizePath,
+  parseJsonMap,
+} from '@/features/metadata-history/utils/metadataHistoryFormat'
+import { buildMetadataHistoryRoute } from '@/features/metadata-history/utils/metadataHistoryRoute'
 import { getErrorMessage } from '@/shared/api/request'
 
-const form = ref({
-  category: 'log' as HistoryCategory,
-  path: '/course/logs/Zookeeper.log',
-  limit: 30,
+const route = useRoute()
+const router = useRouter()
+const form = reactive({
+  path: '',
+  limit: DEFAULT_HISTORY_LIMIT,
 })
 
 const entries = ref<MetadataHistoryEntry[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
 const queried = ref(false)
+const activeRequestKey = ref('')
 
-async function loadHistory() {
-  if (!form.value.path.trim()) {
-    errorMessage.value = '路径不能为空'
+const categoryConfig = computed(() => HISTORY_CATEGORY_CONFIG.log)
+const routeStateKey = computed(() => {
+  const path = resolveQueryPath(route.query.path)
+  const limit = normalizeLimit(route.query.limit)
+  return buildQueryKey(path, limit)
+})
+const comparisonResults = computed(() => {
+  if (!entries.value.length) return []
+  return buildComparisonResults(
+    entries.value[0],
+    entries.value[1],
+    categoryConfig.value.comparisonMetrics,
+  )
+})
+const chartTitle = computed(() => `${categoryConfig.value.chartTitle}（${form.path}）`)
+const chartEntries = computed(() =>
+  [...entries.value].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)),
+)
+
+const chartOption = computed<EChartsOption>(() => {
+  const sorted = chartEntries.value
+  const xAxisData = sorted.map((entry) => formatHistoryDateTime(entry.capturedAt))
+
+  const levelKeys = collectLevelKeys(sorted)
+  const series = [
+    {
+      name: '耗时(ms)',
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 0,
+      data: sorted.map((entry) => Number(entry.fields.durationMs ?? 0)),
+    },
+    {
+      name: '文件大小(Bytes)',
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 1,
+      data: sorted.map((entry) => Number(entry.fields.fileSizeBytes ?? 0)),
+    },
+    {
+      name: '采样大小(Bytes)',
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 1,
+      data: sorted.map((entry) => Number(entry.fields.analyzedBytes ?? 0)),
+    },
+    ...levelKeys.map((level) => ({
+      name: level,
+      type: 'line' as const,
+      smooth: true,
+      yAxisIndex: 0,
+      data: sorted.map((entry) => parseLevelCount(entry, level)),
+    })),
+  ]
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0 },
+    grid: { top: 48, left: 56, right: 58, bottom: 38 },
+    xAxis: { type: 'category', data: xAxisData },
+    yAxis: [
+      { type: 'value', name: 'Count / ms' },
+      { type: 'value', name: 'Bytes' },
+    ],
+    series,
+  }
+})
+
+watch(
+  () => route.query,
+  () => {
+    const path = resolveQueryPath(route.query.path)
+    const limit = normalizeLimit(route.query.limit)
+    form.path = path
+    form.limit = limit
+    if (path) {
+      void loadHistory()
+      return
+    }
+    entries.value = []
+    errorMessage.value = ''
+    queried.value = false
+  },
+  { immediate: true },
+)
+
+function handlePathSelected(value: string) {
+  form.path = normalizeOptionalPath(value)
+}
+
+function submitHistoryQuery() {
+  if (!form.path.trim()) {
+    errorMessage.value = '请先从 HDFS 选择路径'
     return
   }
+  form.path = normalizePath(form.path)
+  form.limit = normalizeLimit(form.limit)
+  const nextKey = buildQueryKey(form.path, form.limit)
+  if (nextKey === routeStateKey.value) {
+    void loadHistory()
+    return
+  }
+  void router.push(buildMetadataHistoryRoute('log', form.path, form.limit))
+}
+
+async function loadHistory() {
+  if (!form.path.trim()) {
+    errorMessage.value = '请先从 HDFS 选择路径'
+    entries.value = []
+    return
+  }
+  const path = normalizePath(form.path)
+  const limit = normalizeLimit(form.limit)
+  const requestKey = buildQueryKey(path, limit)
+  activeRequestKey.value = requestKey
   loading.value = true
   errorMessage.value = ''
   queried.value = true
   try {
-    const data = await getHistory(form.value.category, form.value.path.trim(), form.value.limit)
-    entries.value = data
+    const data = await getHistory('log', path, limit)
+    if (activeRequestKey.value === requestKey) {
+      entries.value = data
+    }
   } catch (error) {
-    errorMessage.value = getErrorMessage(error)
-    entries.value = []
+    if (activeRequestKey.value === requestKey) {
+      errorMessage.value = getErrorMessage(error)
+      entries.value = []
+    }
   } finally {
-    loading.value = false
+    if (activeRequestKey.value === requestKey) {
+      loading.value = false
+    }
   }
 }
-
-const keyColumns = computed(() => {
-  if (!entries.value.length) return []
-  if (form.value.category === 'log') {
-    return ['durationMs', 'fileSizeBytes', 'analyzedBytes', 'levelCounts']
-  }
-  if (form.value.category === 'directory') {
-    return ['scannedFileCount', 'totalBlockCount', 'totalBlockInstanceCount', 'fileTypeStats']
-  }
-  return ['sizeBytes', 'replication', 'blockCount', 'blockInstanceCount']
-})
-
-const chartTitle = computed(() => {
-  const labelMap: Record<HistoryCategory, string> = {
-    log: '日志级别分析耗时趋势',
-    directory: '目录文件数 / 块数趋势',
-    file: '文件大小 / 副本块趋势',
-  }
-  return `${labelMap[form.value.category]}（${form.value.path}）`
-})
-
-const chartOption = computed<EChartsOption>(() => {
-  const sorted = [...entries.value].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
-  const xAxisData = sorted.map((entry) => formatInstant(entry.capturedAt))
-
-  if (form.value.category === 'log') {
-    const levelKeys = collectLevelKeys(sorted)
-    const series = levelKeys.map((level) => ({
-      name: level,
-      type: 'line' as const,
-      smooth: true,
-      data: sorted.map((entry) => parseLevelCount(entry, level)),
-    }))
-    series.unshift({
-      name: '耗时(ms)',
-      type: 'line' as const,
-      smooth: true,
-      data: sorted.map((entry) => Number(entry.fields.durationMs ?? 0)),
-    })
-    return {
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0 },
-      grid: { top: 38, left: 56, right: 24, bottom: 38 },
-      xAxis: { type: 'category', data: xAxisData },
-      yAxis: { type: 'value' },
-      series,
-    }
-  }
-
-  if (form.value.category === 'directory') {
-    return {
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0 },
-      grid: { top: 38, left: 56, right: 24, bottom: 38 },
-      xAxis: { type: 'category', data: xAxisData },
-      yAxis: { type: 'value' },
-      series: [
-        { name: '文件数', type: 'line', smooth: true, data: sorted.map((entry) => Number(entry.fields.scannedFileCount ?? 0)) },
-        { name: '逻辑块', type: 'line', smooth: true, data: sorted.map((entry) => Number(entry.fields.totalBlockCount ?? 0)) },
-        { name: '物理副本块', type: 'line', smooth: true, data: sorted.map((entry) => Number(entry.fields.totalBlockInstanceCount ?? 0)) },
-      ],
-    }
-  }
-
-  return {
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0 },
-    grid: { top: 38, left: 56, right: 24, bottom: 38 },
-    xAxis: { type: 'category', data: xAxisData },
-    yAxis: [
-      { type: 'value', name: 'Bytes' },
-      { type: 'value', name: 'Block' },
-    ],
-    series: [
-      { name: '大小(Bytes)', type: 'line', smooth: true, yAxisIndex: 0, data: sorted.map((entry) => Number(entry.fields.sizeBytes ?? 0)) },
-      { name: '逻辑块', type: 'line', smooth: true, yAxisIndex: 1, data: sorted.map((entry) => Number(entry.fields.blockCount ?? 0)) },
-      { name: '物理副本块', type: 'line', smooth: true, yAxisIndex: 1, data: sorted.map((entry) => Number(entry.fields.blockInstanceCount ?? 0)) },
-    ],
-  }
-})
 
 function collectLevelKeys(list: MetadataHistoryEntry[]) {
   const keys = new Set<string>()
   list.forEach((entry) => {
-    const raw = entry.fields.levelCounts
-    if (!raw) return
-    try {
-      const parsed = JSON.parse(raw) as Record<string, number>
-      Object.keys(parsed).forEach((key) => keys.add(key))
-    } catch {
-      // ignore parse error
-    }
+    Object.keys(parseJsonMap(entry.fields.levelCounts)).forEach((key) => keys.add(key))
   })
   return Array.from(keys)
 }
 
 function parseLevelCount(entry: MetadataHistoryEntry, level: string) {
-  const raw = entry.fields.levelCounts
-  if (!raw) return 0
-  try {
-    const parsed = JSON.parse(raw) as Record<string, number>
-    return Number(parsed[level] ?? 0)
-  } catch {
-    return 0
-  }
+  return parseJsonMap(entry.fields.levelCounts)[level] ?? 0
 }
 
-function formatInstant(value: string) {
-  try {
-    return new Date(value).toLocaleString()
-  } catch {
-    return value
-  }
+function resolveQueryPath(value: unknown) {
+  const raw = Array.isArray(value) ? value[0] : value
+  return typeof raw === 'string' ? normalizeOptionalPath(raw) : ''
 }
 
-function formatField(value: string | undefined) {
-  if (value === undefined || value === null) return '—'
-  if (value.length > 80) return `${value.slice(0, 80)}…`
-  return value
+function normalizeOptionalPath(value: string) {
+  return value.trim() ? normalizePath(value) : ''
+}
+
+function buildQueryKey(path: string, limit: number) {
+  return `log|${path ? normalizePath(path) : ''}|${normalizeLimit(limit)}`
 }
 </script>
 
 <style scoped src="@/features/hdfs-file-query/views/file-query.css"></style>
 <style scoped>
-.history-toolbar { grid-template-columns: 200px minmax(0, 1fr) 120px auto; }
-select { min-height: 42px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 9px; padding: 0 12px; color: #0f172a; background: #f8fafc; font: inherit; font-weight: 800; }
-.path-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.metadata-history-page {
+  gap: 20px;
+}
+
+.history-query-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.history-query-grid {
+  display: grid;
+  grid-template-columns: 140px max-content;
+  gap: 14px;
+  align-items: end;
+}
+
+.history-query-button {
+  justify-self: start;
+  width: fit-content;
+  min-height: 34px;
+  padding: 0 12px;
+}
+
+.panel-heading p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+select {
+  min-height: 42px;
+  box-sizing: border-box;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 0 12px;
+  color: #0f172a;
+  background: #f8fafc;
+  font: inherit;
+  font-weight: 800;
+}
+
+.history-comparison-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.history-comparison-card small,
+.history-comparison-card em {
+  display: block;
+  margin-top: 8px;
+  color: #64748b;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.history-comparison-card[data-direction='up'] small {
+  color: #15803d;
+}
+
+.history-comparison-card[data-direction='down'] small {
+  color: #b91c1c;
+}
+
+.path-cell {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 980px) {
+  .history-query-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

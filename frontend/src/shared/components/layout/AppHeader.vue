@@ -4,35 +4,23 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 
-const navGroups = [
-  {
-    label: '集群概览',
-    links: [
-      { label: '集群状态', to: '/cluster' },
-      { label: '性能对比', to: '/benchmark' },
-    ],
-  },
-  {
-    label: 'HDFS 管理',
-    links: [
-      { label: '文件浏览', to: '/files' },
-      { label: '目录分析', to: '/files/analysis' },
-      { label: '文件操作', to: '/file-operations' },
-    ],
-  },
-  {
-    label: '任务与分析',
-    links: [
-      { label: 'Spark 作业', to: '/spark' },
-      { label: '日志分析', to: '/log-analysis' },
-      { label: '历史趋势', to: '/metadata/history' },
-    ],
-  },
+const navLinks = [
+  { label: '集群状态', to: '/cluster' },
+  { label: '文件管理', to: '/files' },
+  { label: '目录分析', to: '/files/analysis' },
+  { label: '日志分析', to: '/log-analysis' },
+  { label: '性能对比', to: '/benchmark' },
 ]
 
-const activeGroupLabel = computed(() => {
-  return navGroups.find((group) => group.links.some((link) => route.path === link.to))?.label
+const activeNavPath = computed(() => {
+  return navLinks
+    .filter((link) => route.path === link.to || route.path.startsWith(`${link.to}/`))
+    .sort((left, right) => right.to.length - left.to.length)[0]?.to
 })
+
+function isNavLinkActive(linkPath: string): boolean {
+  return activeNavPath.value === linkPath
+}
 </script>
 
 <template>
@@ -45,23 +33,15 @@ const activeGroupLabel = computed(() => {
       </span>
     </RouterLink>
 
-    <nav class="nav-groups" aria-label="主导航">
-      <div
-        v-for="group in navGroups"
-        :key="group.label"
-        class="nav-group"
-        :class="{ 'is-active': activeGroupLabel === group.label }"
+    <nav class="nav-links" aria-label="主导航">
+      <RouterLink
+        v-for="link in navLinks"
+        :key="link.to"
+        :to="link.to"
+        :class="{ 'is-active': isNavLinkActive(link.to) }"
       >
-        <button class="nav-group-trigger" type="button">
-          {{ group.label }}
-          <span aria-hidden="true">⌄</span>
-        </button>
-        <div class="nav-menu">
-          <RouterLink v-for="link in group.links" :key="link.to" :to="link.to">
-            {{ link.label }}
-          </RouterLink>
-        </div>
-      </div>
+        {{ link.label }}
+      </RouterLink>
     </nav>
   </header>
 </template>
@@ -124,30 +104,24 @@ const activeGroupLabel = computed(() => {
   white-space: nowrap;
 }
 
-.nav-groups {
+.nav-links {
   display: flex;
   flex: 0 0 auto;
   gap: 10px;
 }
 
-.nav-group {
-  position: relative;
-}
-
-.nav-group-trigger {
+.nav-links a {
   min-height: 40px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   border: 1px solid transparent;
   border-radius: 999px;
   padding: 0 16px;
   color: #475569;
-  background: transparent;
-  font: inherit;
+  text-decoration: none;
   font-size: 14px;
   font-weight: 800;
-  cursor: pointer;
+  white-space: nowrap;
   transition:
     border-color 180ms ease,
     color 180ms ease,
@@ -155,61 +129,12 @@ const activeGroupLabel = computed(() => {
     box-shadow 180ms ease;
 }
 
-.nav-group:hover .nav-group-trigger,
-.nav-group:focus-within .nav-group-trigger,
-.nav-group.is-active .nav-group-trigger {
+.nav-links a:hover,
+.nav-links a.is-active {
   border-color: #bfdbfe;
   color: #1e40af;
   background: #eff6ff;
   box-shadow: 0 8px 18px rgb(30 64 175 / 10%);
-}
-
-.nav-menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  min-width: 148px;
-  display: grid;
-  gap: 4px;
-  border: 1px solid #dbe4ef;
-  border-radius: 14px;
-  padding: 8px;
-  background: #ffffff;
-  box-shadow: 0 18px 40px rgb(15 23 42 / 14%);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-6px);
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-}
-
-.nav-group:hover .nav-menu,
-.nav-group:focus-within .nav-menu {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
-}
-
-.nav-menu a {
-  display: flex;
-  align-items: center;
-  border-radius: 10px;
-  padding: 10px 12px;
-  color: #475569;
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 800;
-  white-space: nowrap;
-  transition:
-    color 180ms ease,
-    background 180ms ease;
-}
-
-.nav-menu a:hover,
-.nav-menu a.router-link-active {
-  color: #1e40af;
-  background: #eff6ff;
 }
 
 @media (max-width: 720px) {
@@ -223,15 +148,9 @@ const activeGroupLabel = computed(() => {
     white-space: normal;
   }
 
-  .nav-groups {
+  .nav-links {
     width: 100%;
     flex-wrap: wrap;
   }
-
-  .nav-menu {
-    right: auto;
-    left: 0;
-  }
 }
 </style>
-

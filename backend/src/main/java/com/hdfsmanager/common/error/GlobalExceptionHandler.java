@@ -22,6 +22,15 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail(errorCode, exception.getMessage()));
     }
 
+    @ExceptionHandler(YarnOperationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleYarnOperationException(YarnOperationException exception) {
+        log.warn("YARN operation failed", exception);
+        ErrorCode errorCode = exception.getErrorCode();
+        return ResponseEntity
+                .status(errorCode.getHttpStatus())
+                .body(ApiResponse.fail(errorCode, exception.getMessage()));
+    }
+
     @ExceptionHandler(HBaseOperationException.class)
     public ResponseEntity<ApiResponse<Void>> handleHBaseOperationException(HBaseOperationException exception) {
         log.warn("HBase operation failed", exception);

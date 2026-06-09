@@ -3,6 +3,7 @@ package com.hdfsmanager.spark.controller;
 import com.hdfsmanager.common.api.ApiResponse;
 import com.hdfsmanager.spark.dto.SparkJobRequest;
 import com.hdfsmanager.spark.dto.SparkJobResponse;
+import com.hdfsmanager.spark.dto.SparkLogLevelResultResponse;
 import com.hdfsmanager.spark.service.SparkJobService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -38,6 +39,18 @@ public class SparkJobController {
     @Operation(summary = "Get the status and stdout/stderr tail of a Spark job")
     public ApiResponse<SparkJobResponse> getJob(@PathVariable String jobId) {
         return ApiResponse.ok(sparkJobService.getJob(jobId));
+    }
+
+    @PostMapping("/{jobId}/cancel")
+    @Operation(summary = "Cancel a running Spark job submitted via this backend")
+    public ApiResponse<SparkJobResponse> cancelJob(@PathVariable String jobId) {
+        return ApiResponse.ok(sparkJobService.cancelJob(jobId));
+    }
+
+    @GetMapping("/{jobId}/log-level-result")
+    @Operation(summary = "Read a completed Spark log level analysis JSON result from HDFS")
+    public ApiResponse<SparkLogLevelResultResponse> getLogLevelResult(@PathVariable String jobId) {
+        return ApiResponse.ok(sparkJobService.getLogLevelResult(jobId));
     }
 
     @GetMapping

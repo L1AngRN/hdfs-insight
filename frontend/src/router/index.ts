@@ -1,4 +1,4 @@
-﻿import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory } from 'vue-router'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -15,12 +15,7 @@ const router = createRouter({
     {
       path: '/files',
       name: 'hdfs-file-browser',
-      component: () => import('@/features/hdfs-file-query/views/HdfsFileBrowserView.vue'),
-    },
-    {
-      path: '/files/block',
-      name: 'hdfs-block-analysis',
-      component: () => import('@/features/hdfs-file-query/views/HdfsBlockAnalysisView.vue'),
+      component: () => import('@/features/hdfs-file-operations/views/HdfsFileOperationsView.vue'),
     },
     {
       path: '/files/analysis',
@@ -34,13 +29,20 @@ const router = createRouter({
     },
     {
       path: '/file-operations',
-      name: 'hdfs-file-operations',
-      component: () => import('@/features/hdfs-file-operations/views/HdfsFileOperationsView.vue'),
+      redirect: '/files',
     },
     {
       path: '/spark',
       name: 'spark-jobs',
-      component: () => import('@/features/spark-jobs/views/SparkJobsView.vue'),
+      redirect: (to) => ({
+        path: '/log-analysis',
+        query: {
+          ...to.query,
+          path: to.query.path ?? to.query.inputPath,
+          inputPath: undefined,
+          mode: undefined,
+        },
+      }),
     },
     {
       path: '/metadata/history',

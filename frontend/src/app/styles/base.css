@@ -30,7 +30,9 @@ body {
   background:
     linear-gradient(90deg, rgb(30 64 175 / 4%) 1px, transparent 1px),
     linear-gradient(180deg, #f8fafc 0%, #eef3f8 100%);
-  background-size: 32px 32px, auto;
+  background-size:
+    32px 32px,
+    auto;
 }
 
 button,

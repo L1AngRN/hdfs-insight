@@ -21,7 +21,7 @@ import java.io.IOException;
 @Component
 @ConditionalOnBean(Connection.class)
 @ConditionalOnProperty(prefix = "hbase", name = "enabled", havingValue = "true", matchIfMissing = true)
-public class HBaseSchemaInitializer implements ApplicationRunner {
+public class HBaseSchemaInitializer implements ApplicationRunner, org.springframework.core.Ordered {
 
     private static final Logger LOG = LoggerFactory.getLogger(HBaseSchemaInitializer.class);
 
@@ -34,15 +34,19 @@ public class HBaseSchemaInitializer implements ApplicationRunner {
     }
 
     @Override
+    public int getOrder() {
+        return 0;
+    }
+
+    @Override
     public void run(org.springframework.boot.ApplicationArguments args) {
         try (Admin admin = connection.getAdmin()) {
             ensureNamespace(admin, properties.getNamespace());
-            ensureTable(admin, HBaseSchema.fileMetadataTable(properties.getNamespace()),
-                    new byte[][]{HBaseSchema.CF_INFO, HBaseSchema.CF_BLOCK});
-            ensureTable(admin, HBaseSchema.directoryAnalysisTable(properties.getNamespace()),
-                    new byte[][]{HBaseSchema.CF_STAT});
             ensureTable(admin, HBaseSchema.logLevelStatTable(properties.getNamespace()),
                     new byte[][]{HBaseSchema.CF_STAT});
+            ensureTable(admin, HBaseSchema.benchmarkResultTable(properties.getNamespace()),
+                    new byte[][]{HBaseSchema.CF_INFO, HBaseSchema.CF_SINGLE,
+                            HBaseSchema.CF_SPARK, HBaseSchema.CF_STAT});
         } catch (IOException exception) {
             LOG.warn("HBase schema initialization skipped: {}", exception.getMessage());
         }

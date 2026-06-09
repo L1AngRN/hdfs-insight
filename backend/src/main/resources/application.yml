@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: 18080
   servlet:
     context-path: /api
 
@@ -12,33 +12,60 @@ spring:
       max-request-size: 2048MB
 
 hdfs:
-  default-fs: ${HDFS_DEFAULT_FS:hdfs://localhost:8020}
+  default-fs: ${HDFS_DEFAULT_FS:hdfs://master:8020}
   config-dir: ${HDFS_CONFIG_DIR:classpath:hadoop}
   user: ${HDFS_USER:hadoop}
   connection-timeout-ms: ${HDFS_CONNECTION_TIMEOUT_MS:5000}
   read-timeout-ms: ${HDFS_READ_TIMEOUT_MS:10000}
 
+yarn:
+  resource-manager-rest-url: ${YARN_RM_REST_URL:http://master:8088}
+  connection-timeout-ms: ${YARN_CONNECTION_TIMEOUT_MS:5000}
+  read-timeout-ms: ${YARN_READ_TIMEOUT_MS:10000}
+
 hbase:
   enabled: ${HBASE_ENABLED:true}
-  zookeeper-quorum: ${HBASE_ZK_QUORUM:master,worker1,worker2}
+  zookeeper-quorum: ${HBASE_ZK_QUORUM:master}
   zookeeper-port: ${HBASE_ZK_PORT:2181}
   zookeeper-znode: ${HBASE_ZK_ZNODE:/hbase}
   namespace: ${HBASE_NAMESPACE:hdfs_meta}
   rpc-timeout-ms: ${HBASE_RPC_TIMEOUT_MS:30000}
   client-operation-timeout-ms: ${HBASE_CLIENT_OP_TIMEOUT_MS:30000}
   client-scanner-timeout-ms: ${HBASE_CLIENT_SCANNER_TIMEOUT_MS:60000}
+  demo-data-enabled: ${HBASE_DEMO_DATA_ENABLED:false}
 
 spark:
   enabled: ${SPARK_ENABLED:true}
+  submit-mode: ${SPARK_SUBMIT_MODE:ssh}
   spark-home: ${SPARK_HOME:/opt/module/spark}
   hadoop-conf-dir: ${HADOOP_CONF_DIR:/opt/module/hadoop-3.3.6/etc/hadoop}
   master: ${SPARK_MASTER:yarn}
   deploy-mode: ${SPARK_DEPLOY_MODE:cluster}
-  job-jar: ${SPARK_JOB_JAR:/home/hadoop/spark-jobs/hdfs-analysis-spark-1.0.0.jar}
+  job-jar: ${SPARK_JOB_JAR:hdfs://master:8020/spark-jars/hdfs-analysis-spark-1.0.0.jar}
   log-level-job-class: com.hdfsmanager.spark.LogLevelAnalysisJob
-  num-executors: ${SPARK_NUM_EXECUTORS:2}
-  executor-memory: ${SPARK_EXECUTOR_MEMORY:1g}
+  default-output-dir: ${SPARK_DEFAULT_OUTPUT_DIR:/course/spark-output/loglevel}
+  num-executors: ${SPARK_NUM_EXECUTORS:1}
+  executor-memory: ${SPARK_EXECUTOR_MEMORY:512m}
   executor-cores: ${SPARK_EXECUTOR_CORES:1}
   driver-memory: ${SPARK_DRIVER_MEMORY:512m}
-  yarn-rest-url: ${SPARK_YARN_REST_URL:http://master:8088}
-
+  executor-memory-overhead: ${SPARK_EXECUTOR_MEMORY_OVERHEAD:128m}
+  driver-memory-overhead: ${SPARK_DRIVER_MEMORY_OVERHEAD:128m}
+  yarn-max-app-attempts: ${SPARK_YARN_MAX_APP_ATTEMPTS:1}
+  yarn-archive: ${SPARK_YARN_ARCHIVE:hdfs://master:8020/spark-archives/spark-libs.tar.gz}
+  yarn-rest-url: ${SPARK_YARN_REST_URL:${YARN_RM_REST_URL:http://master:8088}}
+  job-timeout-ms: ${SPARK_JOB_TIMEOUT_MS:300000}
+  benchmark-max-bytes: ${SPARK_BENCHMARK_MAX_BYTES:1048576}
+  require-yarn-healthy: ${SPARK_REQUIRE_YARN_HEALTHY:true}
+  max-running-applications: ${SPARK_MAX_RUNNING_APPLICATIONS:0}
+  yarn-node-stale-ms: ${SPARK_YARN_NODE_STALE_MS:180000}
+  process-destroy-grace-ms: ${SPARK_PROCESS_DESTROY_GRACE_MS:5000}
+  kill-yarn-on-timeout: ${SPARK_KILL_YARN_ON_TIMEOUT:true}
+  executor-threads: ${SPARK_EXECUTOR_THREADS:1}
+  remote:
+    host: ${SPARK_REMOTE_HOST:master}
+    port: ${SPARK_REMOTE_PORT:22}
+    user: ${SPARK_REMOTE_USER:ubuntu}
+    private-key-path: ${SPARK_REMOTE_PRIVATE_KEY_PATH:${user.home}/.ssh/tencent_server_home.pem}
+    connect-timeout-ms: ${SPARK_REMOTE_CONNECT_TIMEOUT_MS:10000}
+    strict-host-key-checking: ${SPARK_REMOTE_STRICT_HOST_KEY_CHECKING:false}
+    run-as-user: ${SPARK_REMOTE_RUN_AS_USER:hadoop}

@@ -1,6 +1,6 @@
 package com.hdfsmanager.spark;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.hbase.HBaseConfiguration;
 import org.apache.hadoop.hbase.TableName;
 import org.apache.hadoop.hbase.client.Connection;
@@ -27,7 +27,7 @@ final class HBaseLogLevelWriter {
     private HBaseLogLevelWriter() {
     }
 
-    static void write(Map<String, String> options, String inputPath, Map<String, Long> levelCounts,
+    static void write(Map<String, String> options, String jobId, String inputPath, Map<String, Long> levelCounts,
                       long durationMs, Instant capturedAt) throws Exception {
         String quorum = required(options, "hbase.zookeeper.quorum");
         String port = options.getOrDefault("hbase.zookeeper.port", "2181");
@@ -35,46 +35,50 @@ final class HBaseLogLevelWriter {
         String namespace = options.getOrDefault("hbase.namespace", "hdfs_meta");
         String table = options.getOrDefault("hbase.table", "log_level_stat");
 
-        org.apache.hadoop.conf.Configuration configuration = HBaseConfiguration.create();
-        configuration.set("hbase.zookeeper.quorum", quorum);
-        configuration.set("hbase.zookeeper.property.clientPort", port);
-        configuration.set("zookeeper.znode.parent", znode);
+        Configuration hbaseConf = HBaseConfiguration.create();
+        hbaseConf.set("hbase.zookeeper.quorum", quorum);
+        hbaseConf.set("hbase.zookeeper.property.clientPort", port);
+        hbaseConf.set("zookeeper.znode.parent", znode);
 
-        ObjectMapper mapper = new ObjectMapper();
-
-        try (Connection connection = ConnectionFactory.createConnection(configuration);
+        try (Connection connection = ConnectionFactory.createConnection(hbaseConf);
              Table hbaseTable = connection.getTable(TableName.valueOf(namespace, table))) {
-            Put put = new Put(buildRowKey(inputPath, capturedAt.toEpochMilli()));
+            byte[] rowKey = buildRowKey(inputPath, capturedAt);
+            Put put = new Put(rowKey);
             put.addColumn(CF_STAT, Bytes.toBytes("path"), Bytes.toBytes(inputPath));
+            put.addColumn(CF_STAT, Bytes.toBytes("job_id"), Bytes.toBytes(jobId));
             put.addColumn(CF_STAT, Bytes.toBytes("source"), Bytes.toBytes("spark"));
-            put.addColumn(CF_STAT, Bytes.toBytes("durationMs"), Bytes.toBytes(String.valueOf(durationMs)));
-            put.addColumn(CF_STAT, Bytes.toBytes("levelCounts"), Bytes.toBytes(mapper.writeValueAsString(levelCounts)));
-            put.addColumn(CF_STAT, Bytes.toBytes("capturedAt"), Bytes.toBytes(capturedAt.toString()));
+            put.addColumn(CF_STAT, Bytes.toBytes("duration_ms"), Bytes.toBytes(durationMs));
+            put.addColumn(CF_STAT, Bytes.toBytes("captured_at"), Bytes.toBytes(capturedAt.toString()));
+            for (Map.Entry<String, Long> entry : levelCounts.entrySet()) {
+                put.addColumn(CF_STAT, Bytes.toBytes("level_" + entry.getKey().toLowerCase()),
+                        Bytes.toBytes(entry.getValue()));
+            }
             hbaseTable.put(put);
+            System.out.println("[HBaseLogLevelWriter] Wrote snapshot for " + inputPath + " with jobId " + jobId);
         }
+    }
+
+    private static byte[] buildRowKey(String path, Instant capturedAt) throws Exception {
+        MessageDigest md5 = MessageDigest.getInstance("MD5");
+        byte[] pathHash = md5.digest(path.getBytes(StandardCharsets.UTF_8));
+        String pathHashHex = bytesToHex(pathHash).substring(0, 8);
+        long reverseTimestamp = Long.MAX_VALUE - capturedAt.toEpochMilli();
+        return Bytes.toBytes(pathHashHex + "_" + reverseTimestamp);
+    }
+
+    private static String bytesToHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
     }
 
     private static String required(Map<String, String> options, String key) {
         String value = options.get(key);
         if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException("Missing required option " + key);
+            throw new IllegalArgumentException("Required option missing: " + key);
         }
-        return value;
-    }
-
-    private static byte[] buildRowKey(String path, long timestampMillis) throws Exception {
-        String prefix = pathHash(path);
-        long reverse = Long.MAX_VALUE - timestampMillis;
-        return Bytes.toBytes(prefix + "_" + String.format("%019d", reverse));
-    }
-
-    private static String pathHash(String path) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("MD5");
-        byte[] hash = digest.digest(path.getBytes(StandardCharsets.UTF_8));
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < 4; i++) {
-            builder.append(String.format("%02x", hash[i] & 0xff));
-        }
-        return builder.toString();
+        return value.trim();
     }
 }

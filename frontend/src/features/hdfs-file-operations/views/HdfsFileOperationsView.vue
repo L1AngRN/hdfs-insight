@@ -1,17 +1,10 @@
 <template>
-  <section class="file-ops-page">
+  <section class="file-ops-page" @click="closeContextMenu">
     <div class="hero-panel">
       <div>
-        <span class="eyebrow">B 组 · HDFS File Operations</span>
-        <h1>HDFS 文件操作演示台</h1>
-        <p>
-          通过 Hadoop 官方 Java FileSystem API 完成目录创建、上传、下载、删除、重命名、移动、覆盖和追加写入。
-        </p>
-      </div>
-      <div class="demo-card">
-        <strong>推荐演示文件</strong>
-        <code>C:\demo-data\server-audit.log</code>
-        <span>Upload it to /course/logs/zookeeper/ and continue with rename, move, and delete examples.</span>
+        <span class="eyebrow">HDFS File Manager</span>
+        <h1>HDFS 文件管理</h1>
+        <p>统一浏览、分析和管理 HDFS 文件：支持目录跳转、上传、新建、下载、重命名和删除。</p>
       </div>
     </div>
 
@@ -20,189 +13,184 @@
       <span>{{ notice.message }}</span>
     </div>
 
-    <div class="operations-grid">
-      <form class="operation-card operation-card--wide" @submit.prevent="handleUpload">
-        <div class="card-heading">
-          <span class="step">01</span>
-          <div>
-            <h2>上传文件</h2>
-            <p>选择本地文件并写入指定 HDFS 目录。</p>
-          </div>
-        </div>
-        <label>
-          本地文件
-          <input type="file" @change="onUploadFileChange" />
-        </label>
-        <label>
-          HDFS 目标目录
-          <input v-model="uploadForm.targetDirectory" placeholder="/course/logs/zookeeper" />
-        </label>
-        <label class="checkbox-row">
-          <input v-model="uploadForm.overwrite" type="checkbox" />
-          目标文件已存在时覆盖
-        </label>
-        <button :disabled="isBusy('upload')" type="submit">{{ isBusy('upload') ? '上传中...' : '上传到 HDFS' }}</button>
-      </form>
+    <div class="file-manager">
+      <header class="manager-toolbar">
+        <button class="ghost-button" :disabled="isBusy || isRootPath" @click="goParent">返回上级</button>
 
-      <form class="operation-card" @submit.prevent="handleMkdir">
-        <div class="card-heading">
-          <span class="step">02</span>
-          <div>
-            <h2>创建目录</h2>
-            <p>调用 FileSystem#mkdirs。</p>
-          </div>
-        </div>
-        <label>
-          HDFS 目录
-          <input v-model="mkdirPath" placeholder="/course/archive" />
-        </label>
-        <button :disabled="isBusy('mkdir')" type="submit">创建目录</button>
-      </form>
+        <nav class="breadcrumb-bar" aria-label="HDFS 路径面包屑">
+          <template v-for="(segment, index) in breadcrumbSegments" :key="segment.path">
+            <button
+              class="breadcrumb-item"
+              :class="{ active: segment.path === currentPath }"
+              :disabled="isBusy || segment.path === currentPath"
+              @click="jumpToPath(segment.path)"
+            >
+              {{ segment.name }}
+            </button>
+            <span v-if="index < breadcrumbSegments.length - 1" class="breadcrumb-separator">/</span>
+          </template>
+        </nav>
 
-      <form class="operation-card" @submit.prevent="handleDownload">
-        <div class="card-heading">
-          <span class="step">03</span>
-          <div>
-            <h2>下载文件</h2>
-            <p>以流式响应下载 HDFS 文件。</p>
-          </div>
+        <div class="toolbar-actions">
+          <button :disabled="isBusy" @click="triggerUploadPicker">上传文件</button>
+          <button class="ghost-button" :disabled="isBusy" @click="createDirectory">新建文件夹</button>
+          <button class="ghost-button" :class="{ 'is-loading': loading }" :disabled="isBusy" @click="refreshBrowser">
+            {{ loading ? '刷新中...' : '刷新' }}
+          </button>
         </div>
-        <label>
-          HDFS 文件路径
-          <input v-model="downloadPath" placeholder="/course/logs/zookeeper/Zookeeper.log" />
-        </label>
-        <button :disabled="isBusy('download')" type="submit">下载文件</button>
-      </form>
 
-      <form class="operation-card" @submit.prevent="handleRename">
-        <div class="card-heading">
-          <span class="step">04</span>
-          <div>
-            <h2>重命名</h2>
-            <p>同目录下修改文件或目录名称。</p>
-          </div>
-        </div>
-        <label>
-          原路径
-          <input v-model="renameForm.sourcePath" placeholder="/course/logs/zookeeper/Zookeeper.log" />
-        </label>
-        <label>
-          新名称
-          <input v-model="renameForm.newName" placeholder="zookeeper-2015.log" />
-        </label>
-        <button :disabled="isBusy('rename')" type="submit">执行重命名</button>
-      </form>
+        <input
+          ref="fileInputRef"
+          class="hidden-file-input"
+          multiple
+          type="file"
+          @change="handleFileInputChange"
+        />
+        <input
+          ref="overwriteInputRef"
+          class="hidden-file-input"
+          type="file"
+          @change="handleOverwriteInputChange"
+        />
+      </header>
 
-      <form class="operation-card" @submit.prevent="handleMove">
-        <div class="card-heading">
-          <span class="step">05</span>
-          <div>
-            <h2>移动路径</h2>
-            <p>通过 FileSystem#rename 实现移动。</p>
-          </div>
-        </div>
-        <label>
-          原路径
-          <input v-model="moveForm.sourcePath" placeholder="/course/logs/zookeeper/zookeeper-2015.log" />
-        </label>
-        <label>
-          目标路径
-          <input v-model="moveForm.targetPath" placeholder="/course/archive/zookeeper-2015.log" />
-        </label>
-        <button :disabled="isBusy('move')" type="submit">移动文件</button>
-      </form>
+      <div class="manager-statusbar">
+        <span>{{ files.length }} 个项目</span>
+        <span>目录 {{ directoryCount }} 个</span>
+        <span>文件 {{ fileCount }} 个</span>
+        <span>文件总大小 {{ formatBytes(totalFileSize) }}</span>
+      </div>
 
-      <form class="operation-card" @submit.prevent="handleOverwrite">
-        <div class="card-heading">
-          <span class="step">06</span>
-          <div>
-            <h2>覆盖写入</h2>
-            <p>用新文件替换 HDFS 文件内容。</p>
-          </div>
+      <div
+        class="drop-table-wrap"
+        :class="{ 'is-loading': loading }"
+        @contextmenu.prevent="openBlankContextMenu"
+      >
+        <div v-if="loading" class="directory-loading" role="status" aria-live="polite">
+          <span class="loading-spinner loading-spinner--large" aria-hidden="true"></span>
+          <span>正在加载目录内容，请稍候...</span>
         </div>
-        <label>
-          新本地文件
-          <input type="file" @change="onOverwriteFileChange" />
-        </label>
-        <label>
-          HDFS 文件路径
-          <input v-model="overwritePath" placeholder="/course/archive/zookeeper-2015.log" />
-        </label>
-        <button :disabled="isBusy('overwrite')" type="submit">覆盖文件</button>
-      </form>
 
-      <form class="operation-card" @submit.prevent="handleAppend">
-        <div class="card-heading">
-          <span class="step">07</span>
-          <div>
-            <h2>追加写入</h2>
-            <p>演示 HDFS 逻辑修改方式。</p>
-          </div>
-        </div>
-        <label>
-          HDFS 文件路径
-          <input v-model="appendForm.path" placeholder="/course/archive/zookeeper-2015.log" />
-        </label>
-        <label>
-          追加内容
-          <textarea v-model="appendForm.content" rows="4" placeholder="追加一行演示内容" />
-        </label>
-        <button :disabled="isBusy('append')" type="submit">追加内容</button>
-      </form>
-
-      <form class="operation-card operation-card--danger" @submit.prevent="handleDelete">
-        <div class="card-heading">
-          <span class="step">08</span>
-          <div>
-            <h2>删除路径</h2>
-            <p>禁止删除根目录，目录递归删除需明确勾选。</p>
-          </div>
-        </div>
-        <label>
-          HDFS 路径
-          <input v-model="deleteForm.path" placeholder="/course/archive/zookeeper-2015.log" />
-        </label>
-        <label class="checkbox-row">
-          <input v-model="deleteForm.recursive" type="checkbox" />
-          允许递归删除目录
-        </label>
-        <button :disabled="isBusy('delete')" type="submit">删除路径</button>
-      </form>
+        <table class="file-table">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>修改日期</th>
+              <th>类型</th>
+              <th>大小</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="files.length === 0 && !loading">
+              <td class="empty-row" colspan="5">当前目录为空，可以上传文件或新建文件夹</td>
+            </tr>
+            <tr
+              v-for="item in files"
+              :key="item.path"
+              @contextmenu.prevent.stop="openItemContextMenu($event, item)"
+              @dblclick="openItem(item)"
+            >
+              <td>
+                <button class="file-name-button" @click="openItem(item)">
+                  <span class="file-icon" aria-hidden="true">{{ item.type === 'DIRECTORY' ? '▸' : '·' }}</span>
+                  <span>{{ item.name }}</span>
+                </button>
+              </td>
+              <td>{{ item.modificationTime ? formatDateTime(item.modificationTime) : '-' }}</td>
+              <td>{{ displayType(item) }}</td>
+              <td>{{ item.type === 'FILE' && item.sizeBytes !== null ? formatBytes(item.sizeBytes) : '-' }}</td>
+              <td class="actions-cell">
+                <RouterLink
+                  v-if="item.type === 'DIRECTORY'"
+                  class="mini-button"
+                  :to="`/files/analysis?path=${encodeURIComponent(item.path)}`"
+                >
+                  目录分析
+                </RouterLink>
+                <button
+                  v-if="item.type === 'FILE'"
+                  class="mini-button"
+                  @click="openBlockDistribution(item.path)"
+                >
+                  块分布
+                </button>
+                <button
+                  v-if="item.type === 'FILE'"
+                  class="mini-button"
+                  @click="triggerLogicalOverwrite(item)"
+                >
+                  逻辑修改
+                </button>
+                <RouterLink
+                  v-if="item.type === 'FILE' && isLogFile(item.path)"
+                  class="mini-button"
+                  :to="`/log-analysis?path=${encodeURIComponent(item.path)}`"
+                >
+                  日志分析
+                </RouterLink>
+                <RouterLink
+                  v-if="item.type === 'FILE' && isLogFile(item.path)"
+                  class="mini-button"
+                  :to="`/benchmark?path=${encodeURIComponent(item.path)}`"
+                >
+                  性能对比
+                </RouterLink>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
 
-    <aside class="result-panel">
-      <div>
-        <span class="eyebrow">Latest Result</span>
-        <h2>最近一次操作结果</h2>
-      </div>
-      <dl v-if="lastResult" class="result-list">
-        <div><dt>操作</dt><dd>{{ lastResult.operation }}</dd></div>
-        <div><dt>源路径</dt><dd>{{ lastResult.sourcePath ?? '—' }}</dd></div>
-        <div><dt>目标路径</dt><dd>{{ lastResult.targetPath ?? '—' }}</dd></div>
-        <div><dt>说明</dt><dd>{{ lastResult.message }}</dd></div>
-        <div><dt>时间</dt><dd>{{ formatTime(lastResult.operatedAt) }}</dd></div>
-      </dl>
-      <p v-else class="empty-result">执行任一操作后，这里会展示成功结果或错误提示。</p>
-    </aside>
+    <div
+      v-if="contextMenu.visible"
+      class="context-menu"
+      :style="contextMenuStyle"
+      @click.stop
+      @contextmenu.prevent
+    >
+      <template v-if="contextMenu.item">
+        <button v-if="contextMenu.item.type === 'DIRECTORY'" @click="openContextDirectory">打开</button>
+        <button v-if="contextMenu.item.type === 'FILE'" @click="downloadContextFile">下载</button>
+        <button v-if="contextMenu.item.type === 'FILE'" @click="openContextBlockDistribution">块分布</button>
+        <button v-if="contextMenu.item.type === 'FILE'" @click="overwriteContextFile">逻辑修改</button>
+        <button @click="renameContextItem">重命名</button>
+        <button class="danger" @click="deleteContextItem">删除</button>
+      </template>
+      <template v-else>
+        <button @click="triggerUploadPicker">上传文件</button>
+        <button @click="createDirectory">新建文件夹</button>
+        <button @click="refreshBrowser">刷新</button>
+      </template>
+    </div>
+
+    <HdfsBlockDistributionDialog
+      :open="blockDialogOpen"
+      :path="blockDialogPath"
+      @close="closeBlockDistribution"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import { getErrorMessage } from '@/shared/api/request'
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import HdfsBlockDistributionDialog from '@/features/hdfs-file-query/components/HdfsBlockDistributionDialog.vue'
+import { listFiles } from '@/features/hdfs-file-query/api/fileQueryApi'
+import type { FileMetadata } from '@/features/hdfs-file-query/types/fileQuery'
 import {
-  appendHdfsFile,
   deleteHdfsPath,
   downloadHdfsFile,
   mkdirHdfsDirectory,
-  moveHdfsPath,
   overwriteHdfsFile,
   renameHdfsPath,
   uploadHdfsFile,
 } from '@/features/hdfs-file-operations/api/fileOperationApi'
-import type { FileOperationResult } from '@/features/hdfs-file-operations/types/fileOperation'
+import { getErrorMessage } from '@/shared/api/request'
+import { formatBytes, formatDateTime } from '@/shared/utils/storageFormat'
 
-type OperationKey = 'upload' | 'mkdir' | 'download' | 'delete' | 'rename' | 'move' | 'overwrite' | 'append'
+type OperationKey = 'list' | 'upload' | 'mkdir' | 'download' | 'delete' | 'rename' | 'overwrite'
 
 interface NoticeState {
   type: 'success' | 'error'
@@ -210,135 +198,314 @@ interface NoticeState {
   message: string
 }
 
-const uploadFile = ref<File | null>(null)
-const overwriteFile = ref<File | null>(null)
+interface ContextMenuState {
+  visible: boolean
+  x: number
+  y: number
+  item: FileMetadata | null
+}
+
+const currentPath = ref('/course/logs')
+const files = ref<FileMetadata[]>([])
+const loading = ref(false)
 const busyOperation = ref<OperationKey | null>(null)
 const notice = ref<NoticeState | null>(null)
-const lastResult = ref<FileOperationResult | null>(null)
-
-const uploadForm = reactive({
-  targetDirectory: '/course/logs/zookeeper',
-  overwrite: false,
-})
-const mkdirPath = ref('/course/archive')
-const downloadPath = ref('/course/logs/zookeeper/Zookeeper.log')
-const renameForm = reactive({
-  sourcePath: '/course/logs/zookeeper/Zookeeper.log',
-  newName: 'zookeeper-2015.log',
-})
-const moveForm = reactive({
-  sourcePath: '/course/logs/zookeeper/zookeeper-2015.log',
-  targetPath: '/course/archive/zookeeper-2015.log',
-})
-const overwritePath = ref('/course/archive/zookeeper-2015.log')
-const appendForm = reactive({
-  path: '/course/archive/zookeeper-2015.log',
-  content: '\n# appended by HDFS Manager demo',
-})
-const deleteForm = reactive({
-  path: '/course/archive/zookeeper-2015.log',
-  recursive: false,
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const overwriteInputRef = ref<HTMLInputElement | null>(null)
+const pendingOverwriteItem = ref<FileMetadata | null>(null)
+const blockDialogOpen = ref(false)
+const blockDialogPath = ref('')
+const contextMenu = ref<ContextMenuState>({
+  visible: false,
+  x: 0,
+  y: 0,
+  item: null,
 })
 
-function isBusy(operation: OperationKey): boolean {
-  return busyOperation.value === operation
+const isBusy = computed(() => loading.value || busyOperation.value !== null)
+const isRootPath = computed(() => currentPath.value === '/')
+const breadcrumbSegments = computed(() => {
+  const segments = currentPath.value.split('/').filter(Boolean)
+  const breadcrumbs = [{ name: '根目录', path: '/' }]
+  let path = ''
+  for (const segment of segments) {
+    path += `/${segment}`
+    breadcrumbs.push({ name: segment, path })
+  }
+  return breadcrumbs
+})
+const directoryCount = computed(
+  () => files.value.filter((item) => item.type === 'DIRECTORY').length,
+)
+const fileCount = computed(() => files.value.filter((item) => item.type === 'FILE').length)
+const totalFileSize = computed(() =>
+  files.value.reduce((total, item) => total + (item.type === 'FILE' ? (item.sizeBytes ?? 0) : 0), 0),
+)
+const contextMenuStyle = computed(() => ({
+  left: `${contextMenu.value.x}px`,
+  top: `${contextMenu.value.y}px`,
+}))
+
+async function loadBrowser(path: string): Promise<void> {
+  loading.value = true
+  notice.value = null
+  currentPath.value = normalizePath(path)
+  try {
+    files.value = await listFiles(currentPath.value)
+  } catch (error) {
+    files.value = []
+    showError('加载目录失败', getErrorMessage(error))
+  } finally {
+    loading.value = false
+  }
 }
 
-function onUploadFileChange(event: Event): void {
-  uploadFile.value = getSelectedFile(event)
+function refreshBrowser(): void {
+  closeContextMenu()
+  void loadBrowser(currentPath.value)
 }
 
-function onOverwriteFileChange(event: Event): void {
-  overwriteFile.value = getSelectedFile(event)
+function openItem(item: FileMetadata): void {
+  if (item.type === 'DIRECTORY') {
+    jumpToPath(item.path)
+  }
 }
 
-async function handleUpload(): Promise<void> {
-  if (!uploadFile.value) {
-    showError('请选择本地文件', '上传前需要先选择一个文件。')
+function jumpToPath(path: string): void {
+  closeContextMenu()
+  void loadBrowser(path)
+}
+
+function goParent(): void {
+  if (isRootPath.value) return
+  const parent = currentPath.value.slice(0, currentPath.value.lastIndexOf('/')) || '/'
+  void loadBrowser(parent)
+}
+
+function triggerUploadPicker(): void {
+  closeContextMenu()
+  fileInputRef.value?.click()
+}
+
+function handleFileInputChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const selectedFiles = Array.from(input.files ?? [])
+  input.value = ''
+  void uploadFiles(selectedFiles)
+}
+
+async function uploadFiles(selectedFiles: File[]): Promise<void> {
+  const [firstFile] = selectedFiles
+  if (!firstFile) return
+  let uploadedPath = ''
+  const succeeded = await runOperation('upload', async () => {
+    for (const file of selectedFiles) {
+      const result = await uploadHdfsFile(file, currentPath.value)
+      uploadedPath = result.targetPath ?? joinPath(currentPath.value, file.name)
+    }
+    return selectedFiles.length === 1
+      ? `已上传 ${firstFile.name} 到 ${currentPath.value}`
+      : `已上传 ${selectedFiles.length} 个文件到 ${currentPath.value}`
+  })
+  if (succeeded && uploadedPath) {
+    openBlockDistribution(uploadedPath)
+  }
+}
+
+function triggerLogicalOverwrite(item: FileMetadata): void {
+  closeContextMenu()
+  if (item.type !== 'FILE') return
+  const confirmed = window.confirm(
+    `HDFS 不支持原地随机修改。将通过“删除原文件 + 重新上传”模拟修改：${item.path}。是否继续？`,
+  )
+  if (!confirmed) return
+  pendingOverwriteItem.value = item
+  overwriteInputRef.value?.click()
+}
+
+function handleOverwriteInputChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const [file] = Array.from(input.files ?? [])
+  input.value = ''
+  void overwriteFile(file)
+}
+
+async function overwriteFile(file: File | undefined): Promise<void> {
+  const item = pendingOverwriteItem.value
+  pendingOverwriteItem.value = null
+  if (!file || !item) return
+
+  let overwrittenPath = ''
+  const succeeded = await runOperation('overwrite', async () => {
+    const result = await overwriteHdfsFile(file, item.path)
+    overwrittenPath = result.targetPath ?? item.path
+    return `已逻辑修改 ${item.name}：删除原文件并重新上传，Block 副本将重新分布。`
+  })
+  if (succeeded && overwrittenPath) {
+    openBlockDistribution(overwrittenPath)
+  }
+}
+
+async function createDirectory(): Promise<void> {
+  closeContextMenu()
+  const rawName = window.prompt('请输入新文件夹名称')
+  if (rawName === null) return
+  const directoryName = normalizeEntryName(rawName)
+  if (!directoryName) {
+    showError('新建文件夹失败', '文件夹名称不能为空，且不能包含 / 或 \\。')
     return
   }
-  await runOperation('upload', () => uploadHdfsFile(uploadFile.value as File, uploadForm.targetDirectory, uploadForm.overwrite))
-}
 
-async function handleMkdir(): Promise<void> {
-  await runOperation('mkdir', () => mkdirHdfsDirectory(mkdirPath.value))
-}
-
-async function handleDownload(): Promise<void> {
-  await runDownload('download', async () => {
-    const blob = await downloadHdfsFile(downloadPath.value)
-    const fileName = downloadPath.value.split('/').filter(Boolean).pop() ?? 'hdfs-file'
-    triggerBrowserDownload(blob, fileName)
-    return `已开始下载 ${fileName}`
+  await runOperation('mkdir', async () => {
+    const targetPath = joinPath(currentPath.value, directoryName)
+    await mkdirHdfsDirectory(targetPath)
+    return `已创建文件夹 ${targetPath}`
   })
 }
 
-async function handleDelete(): Promise<void> {
-  const confirmed = window.confirm(`确认删除 HDFS 路径：${deleteForm.path}？`)
-  if (!confirmed) {
+function openItemContextMenu(event: MouseEvent, item: FileMetadata): void {
+  openContextMenu(event, item)
+}
+
+function openBlankContextMenu(event: MouseEvent): void {
+  openContextMenu(event, null)
+}
+
+function openContextMenu(event: MouseEvent, item: FileMetadata | null): void {
+  const menuWidth = 168
+  const menuHeight = item?.type === 'FILE' ? 214 : item ? 144 : 132
+  contextMenu.value = {
+    visible: true,
+    x: Math.min(event.clientX, window.innerWidth - menuWidth - 8),
+    y: Math.min(event.clientY, window.innerHeight - menuHeight - 8),
+    item,
+  }
+}
+
+function closeContextMenu(): void {
+  contextMenu.value.visible = false
+}
+
+function openContextDirectory(): void {
+  const item = contextMenu.value.item
+  if (item?.type === 'DIRECTORY') {
+    jumpToPath(item.path)
+  }
+}
+
+async function downloadContextFile(): Promise<void> {
+  const item = contextMenu.value.item
+  closeContextMenu()
+  if (!item) return
+
+  await downloadFile(item)
+}
+
+async function downloadFile(item: FileMetadata): Promise<void> {
+  if (item.type !== 'FILE') return
+
+  await runOperation(
+    'download',
+    async () => {
+      const blob = await downloadHdfsFile(item.path)
+      triggerBrowserDownload(blob, item.name)
+      return `已开始下载 ${item.name}`
+    },
+    false,
+  )
+}
+
+function openContextBlockDistribution(): void {
+  const item = contextMenu.value.item
+  closeContextMenu()
+  if (item?.type === 'FILE') {
+    openBlockDistribution(item.path)
+  }
+}
+
+function overwriteContextFile(): void {
+  const item = contextMenu.value.item
+  if (item?.type === 'FILE') {
+    triggerLogicalOverwrite(item)
+  }
+}
+
+function openBlockDistribution(path: string): void {
+  closeContextMenu()
+  blockDialogPath.value = path
+  blockDialogOpen.value = true
+}
+
+function closeBlockDistribution(): void {
+  blockDialogOpen.value = false
+}
+
+async function renameContextItem(): Promise<void> {
+  const item = contextMenu.value.item
+  closeContextMenu()
+  if (!item) return
+
+  const rawName = window.prompt(`请输入新的${item.type === 'DIRECTORY' ? '文件夹' : '文件'}名称`, item.name)
+  if (rawName === null) return
+  const newName = normalizeEntryName(rawName)
+  if (!newName) {
+    showError('重命名失败', '名称不能为空，且不能包含 / 或 \\。')
     return
   }
-  await runOperation('delete', () => deleteHdfsPath(deleteForm.path, deleteForm.recursive))
+  if (newName === item.name) return
+
+  await runOperation('rename', async () => {
+    await renameHdfsPath({ sourcePath: item.path, newName })
+    return `已将 ${item.name} 重命名为 ${newName}`
+  })
 }
 
-async function handleRename(): Promise<void> {
-  await runOperation('rename', () => renameHdfsPath({ ...renameForm }))
+async function deleteContextItem(): Promise<void> {
+  const item = contextMenu.value.item
+  closeContextMenu()
+  if (!item) return
+
+  const targetType = item.type === 'DIRECTORY' ? '文件夹' : '文件'
+  const message =
+    item.type === 'DIRECTORY'
+      ? `确认删除文件夹 ${item.path}？文件夹内的内容会一并删除。`
+      : `确认删除文件 ${item.path}？`
+  if (!window.confirm(message)) return
+
+  await runOperation('delete', async () => {
+    await deleteHdfsPath(item.path, item.type === 'DIRECTORY')
+    return `已删除${targetType} ${item.name}`
+  })
 }
 
-async function handleMove(): Promise<void> {
-  await runOperation('move', () => moveHdfsPath({ ...moveForm }))
-}
-
-async function handleOverwrite(): Promise<void> {
-  if (!overwriteFile.value) {
-    showError('请选择覆盖文件', '覆盖写入需要先选择一个本地文件。')
-    return
-  }
-  await runOperation('overwrite', () => overwriteHdfsFile(overwriteFile.value as File, overwritePath.value))
-}
-
-async function handleAppend(): Promise<void> {
-  await runOperation('append', () => appendHdfsFile({ ...appendForm }))
-}
-
-async function runOperation(operation: OperationKey, action: () => Promise<FileOperationResult>): Promise<void> {
-  busyOperation.value = operation
-  notice.value = null
-  try {
-    const result = await action()
-    lastResult.value = result
-    notice.value = {
-      type: 'success',
-      title: '操作成功',
-      message: `${result.operation}：${result.message}`,
-    }
-  } catch (error) {
-    showError('操作失败', getErrorMessage(error))
-  } finally {
-    busyOperation.value = null
-  }
-}
-
-async function runDownload(operation: OperationKey, action: () => Promise<string>): Promise<void> {
+async function runOperation(
+  operation: OperationKey,
+  action: () => Promise<string>,
+  refreshAfter = true,
+): Promise<boolean> {
   busyOperation.value = operation
   notice.value = null
   try {
     const message = await action()
-    notice.value = { type: 'success', title: '下载成功', message }
+    notice.value = { type: 'success', title: '操作成功', message }
+    if (refreshAfter) {
+      await loadBrowser(currentPath.value)
+    }
+    return true
   } catch (error) {
-    showError('下载失败', getErrorMessage(error))
+    showError('操作失败', getErrorMessage(error))
+    return false
   } finally {
     busyOperation.value = null
   }
 }
 
-function showError(title: string, message: string): void {
-  notice.value = { type: 'error', title, message }
-}
-
-function getSelectedFile(event: Event): File | null {
-  const input = event.target as HTMLInputElement
-  return input.files?.[0] ?? null
+function displayType(item: FileMetadata): string {
+  if (item.type === 'DIRECTORY') {
+    return '文件夹'
+  }
+  const extension = item.name.includes('.') ? item.name.split('.').pop()?.toUpperCase() : undefined
+  return extension ? `${extension} 文件` : '文件'
 }
 
 function triggerBrowserDownload(blob: Blob, fileName: string): void {
@@ -350,46 +517,55 @@ function triggerBrowserDownload(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(url)
 }
 
-function formatTime(value: string): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    dateStyle: 'medium',
-    timeStyle: 'medium',
-  }).format(new Date(value))
+function normalizePath(value: string): string {
+  const trimmed = value.trim() || '/'
+  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
 }
+
+function normalizeEntryName(value: string): string {
+  const name = value.trim()
+  if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+    return ''
+  }
+  return name
+}
+
+function joinPath(directory: string, name: string): string {
+  return directory === '/' ? `/${name}` : `${directory}/${name}`
+}
+
+function isLogFile(path: string): boolean {
+  return /\.(log|txt)$/i.test(path)
+}
+
+function showError(title: string, message: string): void {
+  notice.value = { type: 'error', title, message }
+}
+
+onMounted(refreshBrowser)
 </script>
 
 <style scoped>
 .file-ops-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 22px;
 }
 
 .hero-panel {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
   overflow: hidden;
   position: relative;
   border: 1px solid #d5deeb;
-  border-radius: 14px;
-  padding: 30px;
+  border-radius: 16px;
+  padding: 28px;
   background:
     linear-gradient(135deg, rgb(30 64 175 / 10%), transparent 38%),
-    radial-gradient(circle at top right, rgb(14 165 233 / 20%), transparent 36%),
-    #ffffff;
+    radial-gradient(circle at top right, rgb(14 165 233 / 20%), transparent 36%), #ffffff;
   box-shadow: 0 18px 50px rgb(15 23 42 / 8%);
-}
-
-.hero-panel::after {
-  position: absolute;
-  right: -120px;
-  bottom: -150px;
-  width: 320px;
-  height: 320px;
-  border: 1px solid rgb(30 64 175 / 16%);
-  border-radius: 999px;
-  content: '';
 }
 
 .eyebrow {
@@ -402,65 +578,30 @@ function formatTime(value: string): string {
   text-transform: uppercase;
 }
 
-.hero-panel h1,
-.result-panel h2,
-.operation-card h2 {
+.hero-panel h1 {
   margin: 0;
   color: #0f172a;
-}
-
-.hero-panel h1 {
-  font-size: clamp(30px, 5vw, 48px);
-  line-height: 1.05;
+  font-size: clamp(30px, 5vw, 46px);
+  line-height: 1.08;
 }
 
 .hero-panel p {
-  max-width: 680px;
+  max-width: 720px;
   margin: 14px 0 0;
   color: #475569;
   font-size: 16px;
   line-height: 1.8;
 }
 
-.demo-card {
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  border: 1px solid #bfdbfe;
-  border-radius: 12px;
-  padding: 18px;
-  background: rgb(255 255 255 / 76%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 90%);
-}
-
-.demo-card strong {
-  color: #172554;
-}
-
-.demo-card code {
-  overflow-wrap: anywhere;
-  border: 1px solid #dbeafe;
-  border-radius: 8px;
-  padding: 10px;
-  color: #1e3a8a;
-  background: #eff6ff;
-  font-size: 12px;
-}
-
-.demo-card span {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
 .notice {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   border-radius: 10px;
   padding: 14px 16px;
   font-size: 14px;
+  font-weight: 800;
 }
 
 .notice--success {
@@ -475,131 +616,38 @@ function formatTime(value: string): string {
   background: #fff7f7;
 }
 
-.operations-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-
-.operation-card,
-.result-panel {
+.file-manager {
+  overflow: hidden;
   border: 1px solid #d5deeb;
-  border-radius: 12px;
-  padding: 20px;
+  border-radius: 16px;
   background: #ffffff;
-  box-shadow: 0 12px 34px rgb(15 23 42 / 6%);
+  box-shadow: 0 14px 42px rgb(15 23 42 / 7%);
 }
 
-.operation-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.operation-card--wide {
-  grid-row: span 2;
-}
-
-.operation-card--danger {
-  border-color: #fecaca;
-}
-
-.card-heading {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-}
-
-.step {
-  display: inline-grid;
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: 10px;
-  color: #ffffff;
-  background: #1e40af;
-  font-weight: 900;
-}
-
-.operation-card h2 {
-  font-size: 20px;
-}
-
-.operation-card p {
-  margin: 5px 0 0;
-  color: #64748b;
-  font-size: 13px;
-}
-
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  color: #334155;
-  font-size: 13px;
-  font-weight: 800;
-}
-
-input,
-textarea {
-  width: 100%;
-  box-sizing: border-box;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 11px 12px;
-  color: #0f172a;
-  background: #f8fafc;
-  font: inherit;
-  font-weight: 700;
-  outline: none;
-  transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    background-color 180ms ease;
-}
-
-input:focus,
-textarea:focus {
-  border-color: #1e40af;
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgb(30 64 175 / 14%);
-}
-
-textarea {
-  min-height: 108px;
-  resize: vertical;
-}
-
-.checkbox-row {
+.manager-toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
-  flex-direction: row;
-  gap: 9px;
-}
-
-.checkbox-row input {
-  width: 16px;
-  height: 16px;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 14px 16px;
+  background: #f8fafc;
 }
 
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 42px;
   cursor: pointer;
-  border: 1px solid #1e40af;
-  border-radius: 8px;
-  padding: 0 18px;
+  border: 1px solid #1d4ed8;
+  border-radius: 9px;
+  padding: 0 16px;
   color: #ffffff;
-  background: #1e40af;
+  background: #1d4ed8;
+  font: inherit;
   font-weight: 900;
-  transition:
-    transform 180ms ease,
-    background-color 180ms ease,
-    opacity 180ms ease;
-}
-
-button:hover:not(:disabled) {
-  background: #172554;
-  transform: translateY(-1px);
+  text-decoration: none;
 }
 
 button:disabled {
@@ -607,72 +655,262 @@ button:disabled {
   opacity: 0.62;
 }
 
-.operation-card--danger button {
-  border-color: #b91c1c;
-  background: #b91c1c;
+.ghost-button {
+  color: #1d4ed8;
+  background: #eff6ff;
 }
 
-.result-panel {
-  display: grid;
-  grid-template-columns: minmax(220px, 0.5fr) minmax(0, 1fr);
-  gap: 20px;
+.toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
-.result-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0;
+.hidden-file-input {
+  display: none;
 }
 
-.result-list div {
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 12px;
-  background: #f8fafc;
+.breadcrumb-bar {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 0 10px;
+  background: #ffffff;
 }
 
-.result-list dt {
-  margin-bottom: 6px;
-  color: #64748b;
+.breadcrumb-item {
+  min-height: 30px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 8px;
+  color: #1d4ed8;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.breadcrumb-item:hover:not(:disabled),
+.breadcrumb-item:focus-visible:not(:disabled) {
+  background: #eff6ff;
+}
+
+.breadcrumb-item.active {
+  color: #0f172a;
+  background: #e2e8f0;
+  cursor: default;
+}
+
+.breadcrumb-separator {
+  color: #94a3b8;
+  font-weight: 900;
+}
+
+.manager-statusbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 10px 16px;
+  color: #475569;
+  background: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.drop-table-wrap {
+  overflow-x: auto;
+  position: relative;
+  min-height: 430px;
+  background: #ffffff;
+}
+
+.drop-table-wrap.is-loading .file-table {
+  opacity: 0.42;
+}
+
+.file-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.file-table th,
+.file-table td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 12px 16px;
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.file-table th {
+  color: #334155;
+  background: #ffffff;
   font-size: 12px;
   font-weight: 900;
 }
 
-.result-list dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.file-table td {
   color: #0f172a;
+  font-size: 14px;
+}
+
+.file-table tbody tr:hover td {
+  background: #f8fafc;
+}
+
+.file-name-button {
+  justify-content: flex-start;
+  min-height: 34px;
+  border: 0;
+  padding: 0;
+  color: #0f172a;
+  background: transparent;
   font-weight: 800;
 }
 
-.empty-result {
-  margin: 0;
+.file-name-button:hover,
+.file-name-button:focus-visible {
+  color: #1d4ed8;
+}
+
+.actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mini-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  border: 1px solid #1d4ed8;
+  border-radius: 9px;
+  padding: 0 9px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 12px;
+  font-weight: 900;
+  text-decoration: none;
+}
+
+.mini-button:hover,
+.mini-button:focus-visible {
+  color: #ffffff;
+  background: #1d4ed8;
+}
+
+.file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  color: #1d4ed8;
+  font-weight: 900;
+}
+
+.file-table .empty-row {
+  height: 220px;
   color: #64748b;
-  line-height: 1.7;
+  text-align: center;
+  vertical-align: middle;
+  font-weight: 900;
+}
+
+.context-menu {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  min-width: 168px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 6px;
+  background: #ffffff;
+  box-shadow: 0 18px 42px rgb(15 23 42 / 18%);
+}
+
+.context-menu button {
+  justify-content: flex-start;
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 10px;
+  color: #0f172a;
+  background: transparent;
+  font-size: 13px;
+}
+
+.context-menu button:hover,
+.context-menu button:focus-visible {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.context-menu button.danger {
+  color: #b91c1c;
+}
+
+.context-menu button.danger:hover,
+.context-menu button.danger:focus-visible {
+  color: #991b1b;
+  background: #fff1f2;
+}
+
+.directory-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  color: #1d4ed8;
+  background: rgb(255 255 255 / 76%);
+  font-size: 14px;
+  font-weight: 900;
+  backdrop-filter: blur(2px);
+}
+
+.loading-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgb(29 78 216 / 24%);
+  border-top-color: currentcolor;
+  border-radius: 999px;
+  animation: loading-spin 0.8s linear infinite;
+}
+
+.loading-spinner--large {
+  width: 34px;
+  height: 34px;
+  border-width: 3px;
+}
+
+@keyframes loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (max-width: 980px) {
   .hero-panel,
-  .operations-grid,
-  .result-panel {
+  .manager-toolbar {
     grid-template-columns: 1fr;
   }
 
-  .operation-card--wide {
-    grid-row: auto;
+  .toolbar-actions {
+    justify-content: flex-start;
   }
 }
 
 @media (max-width: 640px) {
-  .hero-panel,
-  .operation-card,
-  .result-panel {
-    padding: 16px;
-  }
-
-  .result-list {
-    grid-template-columns: 1fr;
+  .hero-panel {
+    padding: 18px;
   }
 }
 </style>

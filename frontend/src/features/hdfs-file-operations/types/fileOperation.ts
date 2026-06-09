@@ -12,12 +12,3 @@ export interface RenameFileRequest {
   newName: string
 }
 
-export interface MoveFileRequest {
-  sourcePath: string
-  targetPath: string
-}
-
-export interface AppendFileRequest {
-  path: string
-  content: string
-}
