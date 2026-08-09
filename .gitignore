@@ -12,3 +12,9 @@ AGENT.md
 # Local Maven repository/cache
 .m2/
 log
+
+# Maven build output (any module)
+target/
+
+# Course design documents: kept on local disk, never published
+docs/
